@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../rust/api/app.dart' as api;
 import '../rust/api/types.dart';
+import 'widgets.dart';
 
 Future<void> showSettings(BuildContext context, AppState state) {
   return showDialog(
@@ -30,6 +31,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     super.initState();
     api.readerVersion().then((v) => setState(() => _version = v));
     api.dataDir().then((v) => setState(() => _data = v));
+    widget.state.loadAi().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   AppSettings _with({
@@ -37,6 +41,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     int? parallel,
     bool? checkUpdates,
     bool? keepHistory,
+    String? aiModel,
   }) => AppSettings(
     libraryDir: libraryDir ?? s.libraryDir,
     parallelDownloads: parallel ?? s.parallelDownloads,
@@ -44,6 +49,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     darkPages: s.darkPages,
     zoom: s.zoom,
     keepHistory: keepHistory ?? s.keepHistory,
+    aiModel: aiModel ?? s.aiModel,
   );
 
   @override
@@ -120,6 +126,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ),
               ),
               const Divider(height: 32),
+              ..._aiSection(theme),
+              const Divider(height: 32),
               Text(
                 'Libstow ${_appVersion()} · reads ZIM files with kiwix-tools $_version '
                 '(GPL-3.0). Books come from the Kiwix library (library.kiwix.org).',
@@ -150,5 +158,54 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  String _appVersion() => '1.0';
+  String _appVersion() => '1.1';
+
+  List<Widget> _aiSection(ThemeData theme) {
+    final ai = widget.state.ai;
+    if (ai == null) return [];
+    final installed = ai.models.where((m) => m.installed).toList();
+    return [
+      Text('Ask your library', style: theme.textTheme.titleSmall),
+      const SizedBox(height: 4),
+      Text(
+        installed.isEmpty
+            ? 'The AI isn\'t downloaded. Open “Ask your library” to set it up.'
+            : 'The AI that writes answers. Runs on this PC with llama.cpp ${ai.engineVersion}.',
+        style: theme.textTheme.bodySmall,
+      ),
+      for (final m in ai.models.where((m) => m.installed))
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            s.aiModel == m.key ? Icons.radio_button_checked : Icons.radio_button_off,
+            color: s.aiModel == m.key ? theme.colorScheme.primary : null,
+          ),
+          title: Text(m.name),
+          subtitle: Text('${formatSize(m.size)} · ${m.description}'),
+          onTap: () => setState(() => s = _with(aiModel: m.key)),
+          trailing: IconButton(
+            tooltip: 'Delete this AI model',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () async {
+              await widget.state.removeAiModel(m.key);
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      for (final m in ai.models.where((m) => !m.installed && installed.isNotEmpty))
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.download_outlined),
+          title: Text(m.name),
+          subtitle: Text('${formatSize(m.size)} download · ${m.description}'),
+          onTap: widget.state.aiInstalling != null
+              ? null
+              : () {
+                  widget.state.installAi(m.key);
+                  widget.state.setSection(Section.ask);
+                  Navigator.pop(context);
+                },
+        ),
+    ];
+  }
 }

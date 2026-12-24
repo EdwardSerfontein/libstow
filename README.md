@@ -21,6 +21,16 @@ Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/
   the new version, moves bookmarks and history over, and removes the old file.
 - **Add ZIM files** you already have (from Kiwix or anywhere else); they stay where they are.
 
+**Ask your library** (new in 1.1)
+- Ask a question in your own words: Libstow finds the passages in your books that answer it,
+  and a small AI running on your PC writes a short answer with numbered links to the pages it
+  used, so you can check it. It says so when your books don't cover the question.
+- **Ask about this page** in the reader: summarise it, explain it simply, or ask anything about it.
+- Fully offline and private. A one-time download: llama.cpp (28 MB) and a Qwen3.5 model,
+  Careful (2B, 1.3 GB, recommended) or Quick (0.8B, 834 MB), both checked against pinned
+  SHA-256s. The AI is loaded only while you use it and unloads after 10 minutes.
+- On a modest laptop (2-core CPU, 6 GB memory) an answer takes about half a minute.
+
 **Read**
 - A reader with back/forward, main page, random page, and links to the web opened in your
   browser.
@@ -41,7 +51,7 @@ SHA-256.
 
 - Books: `Downloads\Libstow` by default. Change it in Settings; an external drive works well
   for big books (all of Wikipedia with pictures is over 100 GB).
-- App data (database, reader, icons): `%LOCALAPPDATA%\Libstow`. Set `LIBSTOW_HOME` to keep
+- App data (database, reader, AI models, icons): `%LOCALAPPDATA%\Libstow`. Set `LIBSTOW_HOME` to keep
   them in another folder (portable use, tests).
 
 ## Architecture
@@ -57,6 +67,8 @@ Flutter (lib/)                       Rust (rust/src/)
     search_page.dart                     server.rs     runs kiwix-serve on 127.0.0.1 for the reader
     saved_pages.dart                     search.rs     full-text search and title suggestions
                                          tools.rs      downloads and verifies kiwix-tools
+    ask_page.dart                        ask.rs        finds passages for a question, builds the prompt
+                                         ai.rs         downloads and runs llama-server (llama.cpp)
 ```
 
 Libstow writes the list of ready books to `library.xml` (OPDS format); `kiwix-serve` reads it,
@@ -84,20 +96,26 @@ searches the catalog, downloads two small books, searches them and checks for up
 $env:LIBSTOW_HOME = "$env:TEMP\libcheck"; cd rust; cargo run --release --example lib_check
 ```
 
+Try "Ask your library" from the command line (downloads the AI on first use):
+
+```powershell
+cd rust; cargo run --release --example ask_check -- "When was Ray Charles born?"
+```
+
 Install the build on this PC with Desktop and Start menu shortcuts:
 `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1`.
 
 ## Roadmap ideas
 
 Download scheduling (only at night or on unmetered connections), tabs in the reader, notes on
-pages, export bookmarks, LAN sharing of the library to phones, an offline AI assistant that
-answers from your books.
+pages, export bookmarks, LAN sharing of the library to phones, follow-up questions in Ask.
 
 ## License
 
 Libstow is free software under the [GNU General Public License v3.0](LICENSE).
 
 It downloads and runs [kiwix-tools](https://github.com/kiwix/kiwix-tools) (GPL-3.0) from
-download.kiwix.org. Books come from the Kiwix library; each book keeps its publisher's license
+download.kiwix.org, and for answers [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
+with [Qwen3.5](https://huggingface.co/Qwen) models (Apache-2.0) from Hugging Face. Books come from the Kiwix library; each book keeps its publisher's license
 (Wikipedia and its sister projects: CC BY-SA). Libstow is not affiliated with Kiwix or the
 Wikimedia Foundation.

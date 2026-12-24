@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'rust/api/app.dart' as api;
 import 'rust/api/types.dart';
 
-enum Section { library, catalog, bookmarks, history, search }
+enum Section { library, ask, catalog, bookmarks, history, search }
 
 /// Errors from Rust arrive as "AnyhowException(message)": keep the message.
 String cleanError(Object e) {
@@ -16,6 +16,56 @@ String cleanError(Object e) {
   final i = s.indexOf('\n\nStack backtrace');
   if (i > 0) s = s.substring(0, i);
   return s.trim();
+}
+
+/// One question and its answer.
+class AskTurn {
+  AskTurn(this.question, {this.bookIds = const [], this.scope = ''});
+
+  final String question;
+  final List<String> bookIds;
+
+  /// What was searched, for display ("All books", "Python Docs").
+  final String scope;
+
+  /// searching, starting, reading, writing, done, stopped or error.
+  String status = 'searching';
+  String answer = '';
+  List<AskSource> sources = [];
+
+  /// Expected seconds to read the sources (while "reading").
+  int estimate = 0;
+  DateTime readingSince = DateTime.now();
+  String error = '';
+
+  bool get busy => const ['searching', 'starting', 'reading', 'writing'].contains(status);
+
+  void apply(AskEvent e) {
+    switch (e.kind) {
+      case 'sources':
+        sources = e.sources;
+      case 'reading':
+        status = 'reading';
+        estimate = e.seconds.toInt();
+        readingSince = DateTime.now();
+      case 'starting':
+        status = 'starting';
+      case 'writing':
+        status = 'writing';
+      case 'text':
+        answer += e.text;
+      case 'done':
+        status = 'done';
+        answer = answer.trim();
+      case 'stopped':
+        status = 'stopped';
+      case 'error':
+        status = 'error';
+        error = e.message;
+      case 'searching':
+        status = 'searching';
+    }
+  }
 }
 
 /// The catalog page's state, kept while switching sections.
@@ -42,6 +92,7 @@ class AppState extends ChangeNotifier {
     darkPages: false,
     zoom: 1,
     keepHistory: true,
+    aiModel: 'careful',
   );
   List<Book> books = [];
   bool loaded = false;
@@ -60,6 +111,13 @@ class AppState extends ChangeNotifier {
   String? searchError;
 
   final catalog = CatalogState();
+
+  // Ask your library.
+  AiStatus? ai;
+  ToolProgress? aiInstalling;
+  String? aiInstallError;
+  final List<AskTurn> askTurns = [];
+  StreamSubscription<AskEvent>? _askSub;
 
   /// Short notes for a snackbar ("Ray Charles is ready to read").
   final messages = StreamController<String>.broadcast();
@@ -88,6 +146,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _events?.cancel();
+    _askSub?.cancel();
     _refreshTimer?.cancel();
     messages.close();
     super.dispose();
@@ -175,6 +234,101 @@ class AppState extends ChangeNotifier {
 
   void setSection(Section s) {
     section = s;
+    notifyListeners();
+    if (s == Section.ask) {
+      loadAi().then((_) {
+        if (ai?.ready ?? false) api.warmUpAi();
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ ask your library
+
+  Future<void> loadAi() async {
+    try {
+      ai = await api.aiStatus();
+    } catch (e) {
+      aiInstallError = cleanError(e);
+    }
+    notifyListeners();
+  }
+
+  void installAi(String model) {
+    aiInstallError = null;
+    aiInstalling = const ToolProgress(stage: 'downloading', downloaded: 0, total: 0, message: '');
+    notifyListeners();
+    api.installAi(model: model).listen((p) async {
+      aiInstalling = p;
+      if (p.stage == 'done') {
+        aiInstalling = null;
+        settings = await api.settings();
+        await loadAi();
+        api.warmUpAi();
+      } else if (p.stage == 'error') {
+        aiInstalling = null;
+        aiInstallError = p.message;
+      }
+      notifyListeners();
+    }, onError: (Object e) {
+      aiInstalling = null;
+      aiInstallError = cleanError(e);
+      notifyListeners();
+    });
+  }
+
+  Future<void> useAiModel(String key) async {
+    await saveSettings(_withModel(key));
+    await loadAi();
+  }
+
+  Future<void> removeAiModel(String key) async {
+    try {
+      await api.removeAiModel(model: key);
+    } catch (e) {
+      messages.add(cleanError(e));
+    }
+    await loadAi();
+  }
+
+  AppSettings _withModel(String key) => AppSettings(
+    libraryDir: settings.libraryDir,
+    parallelDownloads: settings.parallelDownloads,
+    checkUpdates: settings.checkUpdates,
+    darkPages: settings.darkPages,
+    zoom: settings.zoom,
+    keepHistory: settings.keepHistory,
+    aiModel: key,
+  );
+
+  bool get answering => askTurns.isNotEmpty && askTurns.last.busy;
+
+  void ask(String question, {List<String> bookIds = const [], String scope = ''}) {
+    final q = question.trim();
+    if (q.isEmpty) return;
+    _askSub?.cancel();
+    if (answering) askTurns.last.status = 'stopped';
+    final turn = AskTurn(q, bookIds: bookIds, scope: scope);
+    askTurns.add(turn);
+    notifyListeners();
+    _askSub = api
+        .askLibrary(question: q, bookIds: bookIds, pageBookId: '', pagePath: '')
+        .listen((e) {
+          turn.apply(e);
+          notifyListeners();
+        });
+  }
+
+  void stopAnswer() {
+    api.stopAnswer();
+    if (answering) {
+      askTurns.last.status = 'stopped';
+      notifyListeners();
+    }
+  }
+
+  void clearAnswers() {
+    stopAnswer();
+    askTurns.clear();
     notifyListeners();
   }
 

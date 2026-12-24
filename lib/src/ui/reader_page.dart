@@ -7,6 +7,7 @@ import 'package:webview_windows/webview_windows.dart';
 import '../app_state.dart';
 import '../rust/api/app.dart' as api;
 import '../rust/api/types.dart';
+import 'ask_page.dart';
 import 'widgets.dart';
 
 /// Open a book (its main page, a page, or a random page) in the reader.
@@ -99,6 +100,12 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _searching = false;
   String _searched = '';
 
+  // Ask about this page.
+  bool _asking = false;
+  final _askField = TextEditingController();
+  final _askTurns = <AskTurn>[];
+  StreamSubscription<AskEvent>? _askSub;
+
   // Find on this page.
   bool _finding = false;
   final _findField = TextEditingController();
@@ -168,6 +175,9 @@ class _ReaderPageState extends State<ReaderPage> {
       s.cancel();
     }
     _suggestTimer?.cancel();
+    if (_askTurns.isNotEmpty && _askTurns.last.busy) api.stopAnswer();
+    _askSub?.cancel();
+    _askField.dispose();
     _searchField.dispose();
     _searchFocus.dispose();
     _findField.dispose();
@@ -295,6 +305,7 @@ class _ReaderPageState extends State<ReaderPage> {
       darkPages: darkPages ?? s.darkPages,
       zoom: zoom ?? s.zoom,
       keepHistory: s.keepHistory,
+      aiModel: s.aiModel,
     );
   }
 
@@ -415,7 +426,10 @@ class _ReaderPageState extends State<ReaderPage> {
               child: Row(
                 children: [
                   Expanded(child: _body(theme)),
-                  if (_searching || _results != null) _resultsPanel(theme),
+                  if (_asking)
+                    _askPanel(theme)
+                  else if (_searching || _results != null)
+                    _resultsPanel(theme),
                 ],
               ),
             ),
@@ -569,6 +583,13 @@ class _ReaderPageState extends State<ReaderPage> {
               ),
               const SizedBox(width: 4),
               IconButton(
+                tooltip: 'Ask about this page',
+                isSelected: _asking,
+                onPressed: _ready ? _toggleAsk : null,
+                icon: const Icon(Icons.auto_awesome_outlined),
+                selectedIcon: Icon(Icons.auto_awesome, color: theme.colorScheme.primary),
+              ),
+              IconButton(
                 tooltip: _bookmarked
                     ? 'Remove bookmark (Ctrl+D)'
                     : 'Bookmark this page (Ctrl+D)',
@@ -687,6 +708,165 @@ class _ReaderPageState extends State<ReaderPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ ask about this page
+
+  void _toggleAsk() {
+    setState(() => _asking = !_asking);
+    if (_asking) {
+      state.loadAi().then((_) {
+        if (state.ai?.ready ?? false) api.warmUpAi();
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  void _askPage(String question) {
+    final q = question.trim();
+    if (q.isEmpty || _path.isEmpty) return;
+    _askSub?.cancel();
+    if (_askTurns.isNotEmpty && _askTurns.last.busy) _askTurns.last.status = 'stopped';
+    final turn = AskTurn(q, scope: _pageTitle);
+    setState(() => _askTurns.add(turn));
+    _askField.clear();
+    _askSub = api
+        .askLibrary(question: q, bookIds: const [], pageBookId: _bookId, pagePath: _path)
+        .listen((e) {
+          if (mounted) setState(() => turn.apply(e));
+        });
+  }
+
+  void _stopPageAnswer() {
+    api.stopAnswer();
+    if (_askTurns.isNotEmpty && _askTurns.last.busy) {
+      setState(() => _askTurns.last.status = 'stopped');
+    }
+  }
+
+  Widget _askPanel(ThemeData theme) {
+    final ready = state.ai?.ready ?? false;
+    final busy = _askTurns.isNotEmpty && _askTurns.last.busy;
+    return Container(
+      width: 400,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        border: Border(left: BorderSide(color: theme.colorScheme.outlineVariant)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 4, 4),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome, size: 20, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Ask about this page', style: theme.textTheme.titleSmall),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => setState(() => _asking = false),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ),
+          if (state.ai == null)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (!ready)
+            Expanded(
+              child: EmptyNote(
+                icon: Icons.auto_awesome_outlined,
+                title: 'Set up the AI first',
+                text: 'A small AI that runs on this PC can summarise and explain pages. '
+                    'It\'s a one-time download.',
+                action: FilledButton(
+                  onPressed: () {
+                    state.setSection(Section.ask);
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Set it up'),
+                ),
+              ),
+            )
+          else ...[
+            Expanded(
+              child: _askTurns.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Text(
+                          'The AI reads this page and answers from it.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 12),
+                        for (final q in const [
+                          'Summarise this page',
+                          'Explain it in simple words',
+                          'What are the key points?',
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ActionChip(
+                                avatar: const Icon(Icons.chat_bubble_outline, size: 16),
+                                label: Text(q),
+                                onPressed: () => _askPage(q),
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  : SelectionArea(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        reverse: true,
+                        children: [
+                          for (final t in _askTurns.reversed)
+                            AnswerView(
+                              turn: t,
+                              compact: true,
+                              onOpen: (s) => _openPath(s.path),
+                              onStop: identical(t, _askTurns.last) ? _stopPageAnswer : null,
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: TextField(
+                controller: _askField,
+                autofocus: true,
+                onSubmitted: _askPage,
+                textInputAction: TextInputAction.send,
+                decoration: InputDecoration(
+                  hintText: 'Ask about this page…',
+                  isDense: true,
+                  filled: true,
+                  fillColor: theme.colorScheme.surface,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
+                  suffixIcon: busy
+                      ? IconButton(
+                          tooltip: 'Stop',
+                          onPressed: _stopPageAnswer,
+                          icon: const Icon(Icons.stop),
+                        )
+                      : IconButton(
+                          tooltip: 'Ask',
+                          onPressed: () => _askPage(_askField.text),
+                          icon: const Icon(Icons.arrow_upward),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

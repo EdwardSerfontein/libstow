@@ -26,6 +26,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<AskEvent> dco_decode_StreamSink_ask_event_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<LibraryEvent> dco_decode_StreamSink_library_event_Sse(
     dynamic raw,
   );
@@ -39,7 +42,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AiModel dco_decode_ai_model(dynamic raw);
+
+  @protected
+  AiStatus dco_decode_ai_status(dynamic raw);
+
+  @protected
   AppSettings dco_decode_app_settings(dynamic raw);
+
+  @protected
+  AskEvent dco_decode_ask_event(dynamic raw);
+
+  @protected
+  AskSource dco_decode_ask_source(dynamic raw);
 
   @protected
   Book dco_decode_book(dynamic raw);
@@ -85,6 +100,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<AiModel> dco_decode_list_ai_model(dynamic raw);
+
+  @protected
+  List<AskSource> dco_decode_list_ask_source(dynamic raw);
 
   @protected
   List<Book> dco_decode_list_book(dynamic raw);
@@ -150,6 +171,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<AskEvent> sse_decode_StreamSink_ask_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<LibraryEvent> sse_decode_StreamSink_library_event_Sse(
     SseDeserializer deserializer,
   );
@@ -163,7 +189,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AiModel sse_decode_ai_model(SseDeserializer deserializer);
+
+  @protected
+  AiStatus sse_decode_ai_status(SseDeserializer deserializer);
+
+  @protected
   AppSettings sse_decode_app_settings(SseDeserializer deserializer);
+
+  @protected
+  AskEvent sse_decode_ask_event(SseDeserializer deserializer);
+
+  @protected
+  AskSource sse_decode_ask_source(SseDeserializer deserializer);
 
   @protected
   Book sse_decode_book(SseDeserializer deserializer);
@@ -209,6 +247,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<AiModel> sse_decode_list_ai_model(SseDeserializer deserializer);
+
+  @protected
+  List<AskSource> sse_decode_list_ask_source(SseDeserializer deserializer);
 
   @protected
   List<Book> sse_decode_list_book(SseDeserializer deserializer);
@@ -281,6 +325,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_ask_event_Sse(
+    RustStreamSink<AskEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_library_event_Sse(
     RustStreamSink<LibraryEvent> self,
     SseSerializer serializer,
@@ -296,7 +346,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ai_model(AiModel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ai_status(AiStatus self, SseSerializer serializer);
+
+  @protected
   void sse_encode_app_settings(AppSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_event(AskEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_source(AskSource self, SseSerializer serializer);
 
   @protected
   void sse_encode_book(Book self, SseSerializer serializer);
@@ -351,6 +413,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_ai_model(List<AiModel> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_ask_source(
+    List<AskSource> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_book(List<Book> self, SseSerializer serializer);

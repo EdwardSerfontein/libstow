@@ -7,7 +7,97 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+/// A model the AI can use.
+class AiModel {
+  final String key;
+  final String name;
+  final String description;
+
+  /// Download size in bytes.
+  final PlatformInt64 size;
+  final bool installed;
+
+  const AiModel({
+    required this.key,
+    required this.name,
+    required this.description,
+    required this.size,
+    required this.installed,
+  });
+
+  static Future<AiModel> default_() =>
+      RustLib.instance.api.crateApiTypesAiModelDefault();
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      name.hashCode ^
+      description.hashCode ^
+      size.hashCode ^
+      installed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AiModel &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          name == other.name &&
+          description == other.description &&
+          size == other.size &&
+          installed == other.installed;
+}
+
+class AiStatus {
+  /// The AI engine (llama.cpp) is downloaded.
+  final bool engineInstalled;
+  final String engineVersion;
+  final List<AiModel> models;
+
+  /// The chosen model's key.
+  final String model;
+
+  /// Ready to answer: engine and chosen model both downloaded.
+  final bool ready;
+
+  /// Memory in this PC, in bytes.
+  final PlatformInt64 memory;
+
+  const AiStatus({
+    required this.engineInstalled,
+    required this.engineVersion,
+    required this.models,
+    required this.model,
+    required this.ready,
+    required this.memory,
+  });
+
+  static Future<AiStatus> default_() =>
+      RustLib.instance.api.crateApiTypesAiStatusDefault();
+
+  @override
+  int get hashCode =>
+      engineInstalled.hashCode ^
+      engineVersion.hashCode ^
+      models.hashCode ^
+      model.hashCode ^
+      ready.hashCode ^
+      memory.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AiStatus &&
+          runtimeType == other.runtimeType &&
+          engineInstalled == other.engineInstalled &&
+          engineVersion == other.engineVersion &&
+          models == other.models &&
+          model == other.model &&
+          ready == other.ready &&
+          memory == other.memory;
+}
 
 class AppSettings {
   /// Where new books are saved.
@@ -26,6 +116,9 @@ class AppSettings {
   /// Keep a history of pages read.
   final bool keepHistory;
 
+  /// Which AI model answers questions: "careful" or "quick".
+  final String aiModel;
+
   const AppSettings({
     required this.libraryDir,
     required this.parallelDownloads,
@@ -33,6 +126,7 @@ class AppSettings {
     required this.darkPages,
     required this.zoom,
     required this.keepHistory,
+    required this.aiModel,
   });
 
   static Future<AppSettings> default_() =>
@@ -45,7 +139,8 @@ class AppSettings {
       checkUpdates.hashCode ^
       darkPages.hashCode ^
       zoom.hashCode ^
-      keepHistory.hashCode;
+      keepHistory.hashCode ^
+      aiModel.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -57,7 +152,94 @@ class AppSettings {
           checkUpdates == other.checkUpdates &&
           darkPages == other.darkPages &&
           zoom == other.zoom &&
-          keepHistory == other.keepHistory;
+          keepHistory == other.keepHistory &&
+          aiModel == other.aiModel;
+}
+
+/// Progress of an answer.
+class AskEvent {
+  /// "searching", "sources", "starting" (the AI is loading), "reading" (seconds = estimate),
+  /// "writing" (the first words came; seconds = time taken to read), "text" (more of the
+  /// answer), "done", "stopped" or "error".
+  final String kind;
+  final String text;
+  final List<AskSource> sources;
+  final PlatformInt64 seconds;
+  final String message;
+
+  const AskEvent({
+    required this.kind,
+    required this.text,
+    required this.sources,
+    required this.seconds,
+    required this.message,
+  });
+
+  static Future<AskEvent> default_() =>
+      RustLib.instance.api.crateApiTypesAskEventDefault();
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      text.hashCode ^
+      sources.hashCode ^
+      seconds.hashCode ^
+      message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskEvent &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          text == other.text &&
+          sources == other.sources &&
+          seconds == other.seconds &&
+          message == other.message;
+}
+
+/// A passage the answer was written from.
+class AskSource {
+  /// The number the answer cites it by: [1], [2]…
+  final int number;
+  final String bookId;
+  final String bookTitle;
+  final String title;
+  final String path;
+  final String excerpt;
+
+  const AskSource({
+    required this.number,
+    required this.bookId,
+    required this.bookTitle,
+    required this.title,
+    required this.path,
+    required this.excerpt,
+  });
+
+  static Future<AskSource> default_() =>
+      RustLib.instance.api.crateApiTypesAskSourceDefault();
+
+  @override
+  int get hashCode =>
+      number.hashCode ^
+      bookId.hashCode ^
+      bookTitle.hashCode ^
+      title.hashCode ^
+      path.hashCode ^
+      excerpt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskSource &&
+          runtimeType == other.runtimeType &&
+          number == other.number &&
+          bookId == other.bookId &&
+          bookTitle == other.bookTitle &&
+          title == other.title &&
+          path == other.path &&
+          excerpt == other.excerpt;
 }
 
 /// A book in the library: downloaded, downloading or added from disk.

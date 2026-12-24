@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
+import 'ask_page.dart';
 import 'catalog_page.dart';
 import 'library_page.dart';
 import 'saved_pages.dart';
@@ -83,6 +84,7 @@ class _HomePageState extends State<HomePage> {
   Widget _content() {
     return switch (state.section) {
       Section.library => LibraryPage(state: state),
+      Section.ask => AskPage(state: state),
       Section.catalog => CatalogPage(state: state),
       Section.bookmarks => SavedPagesPage(state: state, history: false),
       Section.history => SavedPagesPage(state: state, history: true),
@@ -150,6 +152,12 @@ class _HomePageState extends State<HomePage> {
                 : state.readyBooks.isEmpty
                 ? null
                 : '${state.readyBooks.length}',
+          ),
+          _nav(
+            Section.ask,
+            Icons.auto_awesome_outlined,
+            Icons.auto_awesome,
+            'Ask your library',
           ),
           _nav(
             Section.catalog,

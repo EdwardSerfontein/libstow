@@ -167,10 +167,62 @@ pub struct AppSettings {
     pub zoom: f64,
     /// Keep a history of pages read.
     pub keep_history: bool,
+    /// Which AI model answers questions: "careful" or "quick".
+    pub ai_model: String,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct DiskSpace {
     pub free: i64,
     pub total: i64,
+}
+
+/// A model the AI can use.
+#[derive(Debug, Clone, Default)]
+pub struct AiModel {
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    /// Download size in bytes.
+    pub size: i64,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AiStatus {
+    /// The AI engine (llama.cpp) is downloaded.
+    pub engine_installed: bool,
+    pub engine_version: String,
+    pub models: Vec<AiModel>,
+    /// The chosen model's key.
+    pub model: String,
+    /// Ready to answer: engine and chosen model both downloaded.
+    pub ready: bool,
+    /// Memory in this PC, in bytes.
+    pub memory: i64,
+}
+
+/// A passage the answer was written from.
+#[derive(Debug, Clone, Default)]
+pub struct AskSource {
+    /// The number the answer cites it by: [1], [2]…
+    pub number: u32,
+    pub book_id: String,
+    pub book_title: String,
+    pub title: String,
+    pub path: String,
+    pub excerpt: String,
+}
+
+/// Progress of an answer.
+#[derive(Debug, Clone, Default)]
+pub struct AskEvent {
+    /// "searching", "sources", "starting" (the AI is loading), "reading" (seconds = estimate),
+    /// "writing" (the first words came; seconds = time taken to read), "text" (more of the
+    /// answer), "done", "stopped" or "error".
+    pub kind: String,
+    pub text: String,
+    pub sources: Vec<AskSource>,
+    pub seconds: i64,
+    pub message: String,
 }

@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use crate::api::types::*;
-use crate::engine::{catalog, library, paths, search, server, tools};
+use crate::engine::{ai, ask, catalog, library, paths, search, server, tools};
 use crate::frb_generated::StreamSink;
 
 #[flutter_rust_bridge::frb(init)]
@@ -350,4 +350,81 @@ pub fn show_in_folder(path: String) -> Result<()> {
         std::process::Command::new("explorer").arg(dir).spawn()?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- ask your library
+
+pub fn ai_status() -> Result<AiStatus> {
+    let model = library::get()?.settings().ai_model;
+    Ok(AiStatus {
+        engine_installed: ai::engine_installed(),
+        engine_version: ai::LLAMA_VERSION.to_string(),
+        models: ai::models(),
+        ready: ai::engine_installed() && ai::model_installed(&model),
+        model,
+        memory: total_memory(),
+    })
+}
+
+/// Download the AI engine and a model, and make that model the one used.
+pub fn install_ai(model: String, sink: StreamSink<ToolProgress>) -> Result<()> {
+    let lib = library::get()?;
+    let mut s = lib.settings();
+    s.ai_model = ai::spec(&model).key.to_string();
+    lib.save_settings(&s)?;
+    std::thread::spawn(move || {
+        let _ = ai::install(&model, &|p| {
+            let _ = sink.add(p);
+        });
+    });
+    Ok(())
+}
+
+pub fn remove_ai_model(model: String) -> Result<()> {
+    ai::remove_model(&model)
+}
+
+/// Answer a question from the books (all ready ones, or `book_ids`), or from one page
+/// when `page_book_id` is given. Events stream to `sink`; a new question stops the last.
+pub fn ask_library(
+    question: String,
+    book_ids: Vec<String>,
+    page_book_id: String,
+    page_path: String,
+    sink: StreamSink<AskEvent>,
+) {
+    std::thread::spawn(move || {
+        ask::ask(&question, &book_ids, &page_book_id, &page_path, &|e| {
+            let _ = sink.add(e);
+        });
+    });
+}
+
+/// Start the AI in the background (when the Ask page opens).
+pub fn warm_up_ai() -> Result<()> {
+    ai::warm_up(&library::get()?.settings().ai_model);
+    Ok(())
+}
+
+pub fn stop_answer() {
+    ask::cancel();
+}
+
+#[cfg(windows)]
+fn total_memory() -> i64 {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    unsafe {
+        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut m) != 0 {
+            m.ullTotalPhys as i64
+        } else {
+            0
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn total_memory() -> i64 {
+    0
 }

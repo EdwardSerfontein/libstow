@@ -197,6 +197,9 @@ impl Library {
             dark_pages: get("dark_pages").map(|v| v == "1").unwrap_or(false),
             zoom: get("zoom").and_then(|v| v.parse().ok()).unwrap_or(1.0),
             keep_history: get("keep_history").map(|v| v == "1").unwrap_or(true),
+            ai_model: get("ai_model")
+                .filter(|k| crate::engine::ai::MODELS.iter().any(|m| m.key == k))
+                .unwrap_or_else(|| crate::engine::ai::MODELS[0].key.to_string()),
         }
     }
 
@@ -208,6 +211,9 @@ impl Library {
         self.set_setting("dark_pages", b(s.dark_pages))?;
         self.set_setting("zoom", &format!("{:.2}", s.zoom.clamp(0.5, 3.0)))?;
         self.set_setting("keep_history", b(s.keep_history))?;
+        if !s.ai_model.is_empty() {
+            self.set_setting("ai_model", &s.ai_model)?;
+        }
         if !s.keep_history {
             self.clear_history()?;
         }

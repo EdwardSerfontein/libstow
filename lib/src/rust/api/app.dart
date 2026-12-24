@@ -9,6 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
+// These functions are ignored because they are not marked as `pub`: `total_memory`
+
 /// Open the library and start the download queue. Call once at startup.
 Future<AppSettings> start() => RustLib.instance.api.crateApiAppStart();
 
@@ -189,3 +191,31 @@ Future<void> openExternal({required String url}) =>
 /// Show a file in Explorer.
 Future<void> showInFolder({required String path}) =>
     RustLib.instance.api.crateApiAppShowInFolder(path: path);
+
+Future<AiStatus> aiStatus() => RustLib.instance.api.crateApiAppAiStatus();
+
+/// Download the AI engine and a model, and make that model the one used.
+Stream<ToolProgress> installAi({required String model}) =>
+    RustLib.instance.api.crateApiAppInstallAi(model: model);
+
+Future<void> removeAiModel({required String model}) =>
+    RustLib.instance.api.crateApiAppRemoveAiModel(model: model);
+
+/// Answer a question from the books (all ready ones, or `book_ids`), or from one page
+/// when `page_book_id` is given. Events stream to `sink`; a new question stops the last.
+Stream<AskEvent> askLibrary({
+  required String question,
+  required List<String> bookIds,
+  required String pageBookId,
+  required String pagePath,
+}) => RustLib.instance.api.crateApiAppAskLibrary(
+  question: question,
+  bookIds: bookIds,
+  pageBookId: pageBookId,
+  pagePath: pagePath,
+);
+
+/// Start the AI in the background (when the Ask page opens).
+Future<void> warmUpAi() => RustLib.instance.api.crateApiAppWarmUpAi();
+
+Future<void> stopAnswer() => RustLib.instance.api.crateApiAppStopAnswer();
