@@ -32,8 +32,10 @@ Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/
 
 ## Download
 
-Windows 10/11 (x64): build it as below. On first start Libstow downloads the reader
-(kiwix-tools 4.0.0, 18 MB) and checks it against a pinned SHA-256.
+Windows 10/11 (x64): get `Libstow-windows-x64.zip` from the
+[latest release](../../releases/latest), unzip it anywhere and run `libstow.exe`. On first
+start Libstow downloads the reader (kiwix-tools 4.0.0, 18 MB) and checks it against a pinned
+SHA-256.
 
 ## Where things are kept
 
