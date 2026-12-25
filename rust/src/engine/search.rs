@@ -205,6 +205,103 @@ pub fn suggest(book_id: &str, book_title: &str, term: &str, count: u32) -> Resul
         .collect())
 }
 
+/// A corrected spelling of the query, from words in page titles that are a letter or two
+/// away from a misspelled word; empty when nothing better is found.
+pub fn did_you_mean(book_ids: &[String], query: &str) -> String {
+    let words: Vec<String> = query.split_whitespace().map(|w| w.to_string()).collect();
+    if words.is_empty() || book_ids.is_empty() {
+        return String::new();
+    }
+    let mut changed = false;
+    let mut out = Vec::new();
+    for w in &words {
+        let lower = w.to_lowercase();
+        let letters: Vec<char> = lower.chars().collect();
+        if letters.len() < 4 || !letters.iter().all(|c| c.is_alphabetic()) {
+            out.push(w.clone());
+            continue;
+        }
+        let best = correct_word(book_ids, &lower);
+        match best {
+            Some(c) if c != lower => {
+                changed = true;
+                out.push(c);
+            }
+            _ => out.push(w.clone()),
+        }
+    }
+    if changed {
+        out.join(" ")
+    } else {
+        String::new()
+    }
+}
+
+/// Words from page titles that start like `word` (shorter and shorter prefixes), the
+/// closest within two edits. A word found as typed is right already.
+fn correct_word(book_ids: &[String], word: &str) -> Option<String> {
+    let chars: Vec<char> = word.chars().collect();
+    let max = if chars.len() >= 7 { 2 } else { 1 };
+    let mut best: Option<(usize, String)> = None;
+    let mut prefix_len = chars.len();
+    while prefix_len >= 2 {
+        let prefix: String = chars[..prefix_len].iter().collect();
+        let handles: Vec<_> = book_ids
+            .iter()
+            .take(4)
+            .cloned()
+            .map(|id| {
+                let prefix = prefix.clone();
+                std::thread::spawn(move || suggest(&id, "", &prefix, 40).unwrap_or_default())
+            })
+            .collect();
+        for s in handles.into_iter().filter_map(|h| h.join().ok()).flatten() {
+            for t in s.title.split(|c: char| !c.is_alphanumeric()) {
+                let t = t.to_lowercase();
+                if t.is_empty() {
+                    continue;
+                }
+                if t == word {
+                    return None;
+                }
+                let d = edit_distance(word, &t);
+                if d <= max && best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                    best = Some((d, t));
+                }
+            }
+        }
+        if best.is_some() {
+            break;
+        }
+        prefix_len = if prefix_len > 4 { prefix_len - 2 } else { prefix_len - 1 };
+    }
+    best.map(|(_, w)| w)
+}
+
+/// Edits (insert, delete, change, swap two neighbours) to turn one word into the other.
+pub fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        d[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[n][m]
+}
+
 /// Percent-encode a page path for use in an address (keeps / separators).
 pub fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
@@ -222,6 +319,14 @@ pub fn encode_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measures_spelling() {
+        assert_eq!(edit_distance("pyhton", "python"), 1);
+        assert_eq!(edit_distance("charls", "charles"), 1);
+        assert_eq!(edit_distance("ray", "ray"), 0);
+        assert_eq!(edit_distance("kitten", "sitting"), 3);
+    }
 
     #[test]
     fn reads_results() {

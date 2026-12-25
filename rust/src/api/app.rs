@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use crate::api::types::*;
-use crate::engine::{ai, ask, catalog, library, paths, search, server, tools};
+use crate::engine::{ai, ask, catalog, library, paths, search, server, share, tools};
 use crate::frb_generated::StreamSink;
 
 #[flutter_rust_bridge::frb(init)]
@@ -141,6 +141,14 @@ pub fn add_book_paths(paths: Vec<String>) -> Result<Vec<String>> {
     Ok(library::get()?.add_files(&paths))
 }
 
+/// Open .zim files given on the command line or from Explorer: new ones are added.
+pub fn open_book_files(paths: Vec<String>) -> Result<OpenedFiles> {
+    if !tools::installed() {
+        bail!("The reader isn't installed yet.");
+    }
+    Ok(library::get()?.open_files(&paths))
+}
+
 pub fn check_updates() -> Result<u32> {
     Ok(library::get()?.check_updates()? as u32)
 }
@@ -273,6 +281,32 @@ pub fn suggest(book_id: String, term: String, count: u32) -> Result<Vec<Suggesti
     Ok(out)
 }
 
+/// A corrected spelling of a search that found nothing, or "".
+pub fn did_you_mean(query: String) -> Result<String> {
+    let ids: Vec<String> = library::get()?
+        .books()
+        .into_iter()
+        .filter(|b| b.state == BookState::Ready)
+        .map(|b| b.info.id)
+        .collect();
+    server::base_url()?;
+    Ok(search::did_you_mean(&ids, query.trim()))
+}
+
+pub fn recent_searches() -> Result<Vec<String>> {
+    Ok(library::get()?.recent_searches())
+}
+
+pub fn add_recent_search(query: String) -> Result<()> {
+    library::get()?.add_recent_search(&query);
+    Ok(())
+}
+
+pub fn clear_recent_searches() -> Result<()> {
+    library::get()?.clear_recent_searches();
+    Ok(())
+}
+
 pub fn record_visit(book_id: String, path: String, title: String) -> Result<()> {
     library::get()?.record_visit(&book_id, &path, &title);
     Ok(())
@@ -304,6 +338,49 @@ pub fn remove_bookmark(book_id: String, path: String) -> Result<()> {
 
 pub fn is_bookmarked(book_id: String, path: String) -> Result<bool> {
     Ok(library::get()?.is_bookmarked(&book_id, &path))
+}
+
+// ---------------------------------------------------------------- highlights and notes
+
+/// Save marked text (or, with no text, a note about the page). Returns its id.
+pub fn add_highlight(
+    book_id: String,
+    path: String,
+    page_title: String,
+    text: String,
+    note: String,
+) -> Result<i64> {
+    library::get()?.add_highlight(&book_id, &path, &page_title, &text, &note)
+}
+
+pub fn set_highlight_note(id: i64, note: String) -> Result<()> {
+    library::get()?.set_highlight_note(id, &note)
+}
+
+pub fn remove_highlight(id: i64) -> Result<()> {
+    library::get()?.remove_highlight(id)
+}
+
+pub fn highlights() -> Result<Vec<Highlight>> {
+    Ok(library::get()?.highlights(None))
+}
+
+pub fn page_highlights(book_id: String, path: String) -> Result<Vec<Highlight>> {
+    Ok(library::get()?.highlights(Some((&book_id, &path))))
+}
+
+// ---------------------------------------------------------------- sharing on the home network
+
+pub fn start_sharing() -> Result<ShareStatus> {
+    share::start()
+}
+
+pub fn stop_sharing() {
+    share::stop();
+}
+
+pub fn sharing_status() -> ShareStatus {
+    share::status()
 }
 
 // ---------------------------------------------------------------- settings, system

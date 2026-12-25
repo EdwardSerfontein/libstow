@@ -92,6 +92,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  Highlight dco_decode_highlight(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -113,10 +116,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Book> dco_decode_list_book(dynamic raw);
 
   @protected
+  List<bool> dco_decode_list_bool(dynamic raw);
+
+  @protected
   List<CatalogBook> dco_decode_list_catalog_book(dynamic raw);
 
   @protected
   List<CatalogLanguage> dco_decode_list_catalog_language(dynamic raw);
+
+  @protected
+  List<Highlight> dco_decode_list_highlight(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -132,6 +141,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Suggestion> dco_decode_list_suggestion(dynamic raw);
+
+  @protected
+  OpenedFiles dco_decode_opened_files(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -153,6 +165,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchHit dco_decode_search_hit(dynamic raw);
+
+  @protected
+  ShareStatus dco_decode_share_status(dynamic raw);
 
   @protected
   Suggestion dco_decode_suggestion(dynamic raw);
@@ -239,6 +254,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  Highlight sse_decode_highlight(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -260,12 +278,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Book> sse_decode_list_book(SseDeserializer deserializer);
 
   @protected
+  List<bool> sse_decode_list_bool(SseDeserializer deserializer);
+
+  @protected
   List<CatalogBook> sse_decode_list_catalog_book(SseDeserializer deserializer);
 
   @protected
   List<CatalogLanguage> sse_decode_list_catalog_language(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<Highlight> sse_decode_list_highlight(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -281,6 +305,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Suggestion> sse_decode_list_suggestion(SseDeserializer deserializer);
+
+  @protected
+  OpenedFiles sse_decode_opened_files(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -304,6 +331,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchHit sse_decode_search_hit(SseDeserializer deserializer);
+
+  @protected
+  ShareStatus sse_decode_share_status(SseDeserializer deserializer);
 
   @protected
   Suggestion sse_decode_suggestion(SseDeserializer deserializer);
@@ -405,6 +435,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_highlight(Highlight self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -429,6 +462,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_book(List<Book> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bool(List<bool> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_catalog_book(
     List<CatalogBook> self,
     SseSerializer serializer,
@@ -437,6 +473,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_catalog_language(
     List<CatalogLanguage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_highlight(
+    List<Highlight> self,
     SseSerializer serializer,
   );
 
@@ -471,6 +513,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opened_files(OpenedFiles self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -496,6 +541,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_search_hit(SearchHit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_status(ShareStatus self, SseSerializer serializer);
 
   @protected
   void sse_encode_suggestion(Suggestion self, SseSerializer serializer);

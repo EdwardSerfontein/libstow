@@ -169,6 +169,8 @@ pub struct AppSettings {
     pub keep_history: bool,
     /// Which AI model answers questions: "careful" or "quick".
     pub ai_model: String,
+    /// Download speed limit for all downloads together, in bytes per second; 0 = no limit.
+    pub speed_limit: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -225,4 +227,37 @@ pub struct AskEvent {
     pub sources: Vec<AskSource>,
     pub seconds: i64,
     pub message: String,
+}
+
+/// Text marked while reading, with an optional note. A note about a whole page has no text.
+#[derive(Debug, Clone, Default)]
+pub struct Highlight {
+    pub id: i64,
+    pub book_id: String,
+    pub book_title: String,
+    pub path: String,
+    pub page_title: String,
+    pub text: String,
+    pub note: String,
+    pub at: i64,
+}
+
+/// Sharing the library with phones and other computers on the home network.
+#[derive(Debug, Clone, Default)]
+pub struct ShareStatus {
+    pub sharing: bool,
+    /// The address to open on the other device (http://192.168.1.20:48180).
+    pub url: String,
+    /// QR code of the address: `qr_width` × `qr_width` modules, row by row, true = dark.
+    pub qr: Vec<bool>,
+    pub qr_width: u32,
+    pub error: String,
+}
+
+/// What opening .zim files (from Explorer) did.
+#[derive(Debug, Clone, Default)]
+pub struct OpenedFiles {
+    /// Books to show, added now or already in the library.
+    pub book_ids: Vec<String>,
+    pub problems: Vec<String>,
 }

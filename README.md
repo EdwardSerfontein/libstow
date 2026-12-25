@@ -20,6 +20,9 @@ Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/
 - **Updates**: once a day Libstow looks for newer versions of your books. Updating downloads
   the new version, moves bookmarks and history over, and removes the old file.
 - **Add ZIM files** you already have (from Kiwix or anywhere else); they stay where they are.
+  Double-click a `.zim` file in Explorer and it opens in Libstow (added to the library first).
+- A **download speed limit** (Settings) leaves room for everything else on the connection; a
+  full disk stops the download with a clear message, and the library warns when space runs low.
 
 **Ask your library** (new in 1.1)
 - Ask a question in your own words: Libstow finds the passages in your books that answer it,
@@ -34,11 +37,27 @@ Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/
 **Read**
 - A reader with back/forward, main page, random page, and links to the web opened in your
   browser.
+- **Continue reading** (new in 1.2): the library starts with the page you were on in each of
+  your last few books.
+- **Highlights and notes** (new in 1.2): select text and press the highlighter (Ctrl+H) to keep
+  it, with an optional note; with nothing selected the same button writes a note about the
+  page. Highlights show on the page when you come back, and all of them are listed, searchable,
+  under Highlights & notes.
+- **Read aloud** (new in 1.2) from where you are on the page, with the paragraph being read
+  marked and followed; five speeds. Uses the voices built into Windows, offline.
 - **Search in a book** as you type (page titles), or press Enter for every page that mentions
   your words, with the matches highlighted.
-- **Search all books at once** from the sidebar.
+- **Search all books at once** from the sidebar, with a filter for each book, your recent
+  searches, and "Did you mean…?" when a misspelled search finds nothing (new in 1.2).
 - **Bookmarks** (Ctrl+D) and **history**, both searchable.
-- Find on page (Ctrl+F), dark pages, larger or smaller text, print or save as PDF.
+- Find on page (Ctrl+F), dark pages (Wikipedia uses its own dark colours), larger or smaller
+  text, print or save as PDF.
+
+**Share on your Wi-Fi** (new in 1.2)
+- One button lets phones, tablets and other computers on the same Wi-Fi read and search your
+  books in their web browser: scan the QR code or type the address. No app or internet needed
+  on the other device. Read-only, off until you turn it on, and it stops when Libstow closes.
+  Windows may ask once whether kiwix-serve may use the network: choose Allow (private networks).
 
 ## Download
 
@@ -65,7 +84,9 @@ Flutter (lib/)                       Rust (rust/src/)
     catalog_page.dart                    library.rs    books (SQLite), download queue, checksums, mirrors,
     reader_page.dart  (WebView2)                       updates, bookmarks, history, library.xml
     search_page.dart                     server.rs     runs kiwix-serve on 127.0.0.1 for the reader
-    saved_pages.dart                     search.rs     full-text search and title suggestions
+    saved_pages.dart                     share.rs      a second kiwix-serve for the home network, QR code
+    highlights_page.dart                 search.rs     full-text search, title suggestions, "did you mean"
+    share_dialog.dart
                                          tools.rs      downloads and verifies kiwix-tools
     ask_page.dart                        ask.rs        finds passages for a question, builds the prompt
                                          ai.rs         downloads and runs llama-server (llama.cpp)
@@ -73,7 +94,11 @@ Flutter (lib/)                       Rust (rust/src/)
 
 Libstow writes the list of ready books to `library.xml` (OPDS format); `kiwix-serve` reads it,
 reloads it when it changes, and serves pages, search and suggestions to the reader on a local
-port. Nothing is reachable from other computers.
+port. Nothing is reachable from other computers unless you turn on Share on your Wi-Fi, which
+starts a second, separate kiwix-serve on your network address only while it's on.
+
+Libstow runs once: opening a `.zim` file while it's open hands the file to the open window
+(`windows/runner/main.cpp`, WM_COPYDATA, then a method channel to Dart).
 
 ## Build
 
@@ -102,13 +127,20 @@ Try "Ask your library" from the command line (downloads the AI on first use):
 cd rust; cargo run --release --example ask_check -- "When was Ray Charles born?"
 ```
 
-Install the build on this PC with Desktop and Start menu shortcuts:
-`powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1`.
+Try "did you mean" against your library:
+
+```powershell
+cd rust; cargo run --release --example spell_check -- "raay charlse"
+```
+
+Install the build on this PC with Desktop and Start menu shortcuts, and `.zim` files opening
+in Libstow (only for your user; a program already chosen for `.zim` keeps it, and Libstow is
+added to Open with): `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1`.
 
 ## Roadmap ideas
 
-Download scheduling (only at night or on unmetered connections), tabs in the reader, notes on
-pages, export bookmarks, LAN sharing of the library to phones, follow-up questions in Ask.
+Download scheduling (only at night or on unmetered connections), tabs in the reader, export
+highlights and bookmarks, follow-up questions in Ask, make your own ZIM books from websites.
 
 ## License
 

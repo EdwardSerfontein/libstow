@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../rust/api/app.dart' as api;
 import '../rust/api/types.dart';
 import 'reader_page.dart';
+import 'share_dialog.dart';
 import 'widgets.dart';
 
 class LibraryPage extends StatelessWidget {
@@ -27,6 +28,10 @@ class LibraryPage extends StatelessWidget {
           });
     final active = state.downloading;
     final updates = state.updateCount;
+    final space = state.space;
+    final lowSpace =
+        space != null && space.total > 0 && space.free < 2000000000;
+    final recent = state.continueReading;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -45,7 +50,8 @@ class LibraryPage extends StatelessWidget {
                           ? 'Books you download or add are kept here and work without internet'
                           : '${ready.length} ${ready.length == 1 ? 'book' : 'books'} · '
                                 '${formatSize(ready.fold<int>(0, (s, b) => s + b.info.size.toInt()))} · '
-                                'all of it works without internet',
+                                'all of it works without internet'
+                                '${space != null && space.total > 0 ? ' · ${formatSize(space.free)} free for more' : ''}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -53,6 +59,19 @@ class LibraryPage extends StatelessWidget {
                   ],
                 ),
               ),
+              if (ready.isNotEmpty)
+                IconButton(
+                  tooltip: 'Share on your Wi-Fi (phones and tablets)',
+                  onPressed: state.readerReady
+                      ? () => showShareDialog(context, state)
+                      : null,
+                  icon: Icon(
+                    Icons.wifi_tethering,
+                    color: (state.share?.sharing ?? false)
+                        ? theme.colorScheme.primary
+                        : null,
+                  ),
+                ),
               if (ready.isNotEmpty)
                 IconButton(
                   tooltip: 'Look for newer versions',
@@ -92,6 +111,49 @@ class LibraryPage extends StatelessWidget {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   children: [
+                    if (lowSpace)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card.filled(
+                          color: theme.colorScheme.errorContainer,
+                          child: ListTile(
+                            leading: const Icon(Icons.storage),
+                            title: Text(
+                              'Only ${formatSize(space.free)} free where books are saved',
+                            ),
+                            subtitle: const Text(
+                              'Remove books you no longer need (⋮ › Remove…, with “Also delete the file”), '
+                              'or choose a folder on another drive in Settings. A “mini” or '
+                              '“no pictures” edition of a book is much smaller.',
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (recent.isNotEmpty) ...[
+                      const _Header(title: 'Continue reading'),
+                      LayoutBuilder(
+                        builder: (context, c) {
+                          final columns = (c.maxWidth / 300).floor().clamp(
+                            1,
+                            4,
+                          );
+                          final width =
+                              (c.maxWidth - (columns - 1) * 12) / columns;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              for (final p in recent.take(columns))
+                                SizedBox(
+                                  width: width,
+                                  child: _ContinueCard(state: state, page: p),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (active.isNotEmpty) ...[
                       _Header(
                         title: 'Downloading',
@@ -135,8 +197,9 @@ class LibraryPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (ready.isNotEmpty && active.isNotEmpty)
-                      const _Header(title: 'Ready to read'),
+                    if (ready.isNotEmpty &&
+                        (active.isNotEmpty || recent.isNotEmpty))
+                      const _Header(title: 'Your books'),
                     LayoutBuilder(
                       builder: (context, c) {
                         final columns = (c.maxWidth / 420).floor().clamp(1, 4);
@@ -159,6 +222,67 @@ class LibraryPage extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// The page last read in a book, to carry on from.
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({required this.state, required this.page});
+
+  final AppState state;
+  final SavedPage page;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final b = state.bookById(page.bookId);
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
+      child: Semantics(
+        button: true,
+        label: 'Continue reading ${page.title}',
+        child: InkWell(
+          onTap: () => openReader(context, state, page.bookId, path: page.path),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                BookIcon(
+                  file: b?.iconPath ?? '',
+                  url: b?.info.iconUrl ?? '',
+                  size: 36,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        page.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(
+                        '${page.bookTitle} · ${formatWhen(page.at.toInt())}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.play_arrow, color: theme.colorScheme.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -209,74 +333,78 @@ class BookCard extends StatelessWidget {
     return Card.outlined(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
-      child: InkWell(
-        onTap: missing ? null : () => openReader(context, state, b.info.id),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Opacity(
-                opacity: missing ? 0.4 : 1,
-                child: BookIcon(
-                  file: b.iconPath,
-                  url: b.info.iconUrl,
-                  size: 52,
+      child: Semantics(
+        button: !missing,
+        label: b.info.title,
+        child: InkWell(
+          onTap: missing ? null : () => openReader(context, state, b.info.id),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Opacity(
+                  opacity: missing ? 0.4 : 1,
+                  child: BookIcon(
+                    file: b.iconPath,
+                    url: b.info.iconUrl,
+                    size: 52,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      b.info.title,
-                      style: theme.textTheme.titleMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      b.info.summary.isEmpty ? ' ' : b.info.summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      bookMeta(b, state.catalog.languages),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        b.info.title,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    if (missing)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'The file was moved or deleted',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        b.info.summary.isEmpty ? ' ' : b.info.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        bookMeta(b, state.catalog.languages),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                    if (b.update != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => state.update(b.info.id),
-                          icon: const Icon(Icons.update, size: 18),
-                          label: Text(
-                            'Update to ${formatMonth(b.update!.updated)} · ${formatSize(b.update!.size)}',
+                      if (missing)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'The file was moved or deleted',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                      if (b.update != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: FilledButton.tonalIcon(
+                            onPressed: () => state.update(b.info.id),
+                            icon: const Icon(Icons.update, size: 18),
+                            label: Text(
+                              'Update to ${formatMonth(b.update!.updated)} · ${formatSize(b.update!.size)}',
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              _BookMenu(state: state, book: b),
-            ],
+                _BookMenu(state: state, book: b),
+              ],
+            ),
           ),
         ),
       ),

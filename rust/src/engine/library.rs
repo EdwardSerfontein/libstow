@@ -84,7 +84,20 @@ CREATE TABLE IF NOT EXISTS history(
 );
 CREATE INDEX IF NOT EXISTS history_at ON history(at);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS highlights(
+    id INTEGER PRIMARY KEY,
+    book_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    page_title TEXT NOT NULL,
+    text TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS highlights_page ON highlights(book_id, path);
 ";
+
+/// Shown when a download stops because the disk is full (not retried).
+const DISK_FULL: &str = "The disk is full. Free up space (or choose another library folder in Settings), then press Try again.";
 
 fn state_str(s: BookState) -> &'static str {
     match s {
@@ -200,6 +213,10 @@ impl Library {
             ai_model: get("ai_model")
                 .filter(|k| crate::engine::ai::MODELS.iter().any(|m| m.key == k))
                 .unwrap_or_else(|| crate::engine::ai::MODELS[0].key.to_string()),
+            speed_limit: get("speed_limit")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0i64)
+                .max(0),
         }
     }
 
@@ -214,8 +231,10 @@ impl Library {
         if !s.ai_model.is_empty() {
             self.set_setting("ai_model", &s.ai_model)?;
         }
+        self.set_setting("speed_limit", &s.speed_limit.max(0).to_string())?;
         if !s.keep_history {
             self.clear_history()?;
+            self.clear_recent_searches();
         }
         self.wake();
         Ok(())
@@ -438,7 +457,7 @@ impl Library {
         let mut added = false;
         for f in files {
             match self.add_file(Path::new(f)) {
-                Ok(()) => added = true,
+                Ok(_) => added = true,
                 Err(e) => problems.push(format!(
                     "{}: {e:#}",
                     Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
@@ -452,7 +471,48 @@ impl Library {
         problems
     }
 
-    fn add_file(&self, file: &Path) -> Result<()> {
+    /// Open .zim files given to Libstow (from Explorer): add the new ones, and find the
+    /// ones already in the library.
+    pub fn open_files(&self, files: &[String]) -> OpenedFiles {
+        let mut out = OpenedFiles::default();
+        let mut added = false;
+        for f in files {
+            let file = Path::new(f);
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| f.clone());
+            let known = self
+                .books()
+                .into_iter()
+                .find(|b| b.path.eq_ignore_ascii_case(f));
+            if let Some(b) = known {
+                out.book_ids.push(b.info.id);
+                continue;
+            }
+            match read_zim_info(file).map(|i| self.book(&i.id)) {
+                Ok(Some(b)) if b.state == BookState::Ready => {
+                    out.book_ids.push(b.info.id);
+                    continue;
+                }
+                _ => {}
+            }
+            match self.add_file(file) {
+                Ok(id) => {
+                    added = true;
+                    out.book_ids.push(id);
+                }
+                Err(e) => out.problems.push(format!("{name}: {e:#}")),
+            }
+        }
+        if added {
+            let _ = self.write_library_xml();
+            self.emit_books("");
+        }
+        out
+    }
+
+    fn add_file(&self, file: &Path) -> Result<String> {
         if !file.is_file() {
             bail!("file not found");
         }
@@ -480,7 +540,7 @@ impl Library {
             params![info.id, json, path_str, paths::now_millis()],
         )?;
         self.save_icon(&info.id, &icon);
-        Ok(())
+        Ok(info.id)
     }
 
     /// Remove a book from the library, and optionally delete its file.
@@ -497,6 +557,7 @@ impl Library {
             conn.execute("DELETE FROM updates WHERE book_id=?1", [id])?;
             conn.execute("DELETE FROM bookmarks WHERE book_id=?1", [id])?;
             conn.execute("DELETE FROM history WHERE book_id=?1", [id])?;
+            conn.execute("DELETE FROM highlights WHERE book_id=?1", [id])?;
         }
         self.write_library_xml()?;
         let _ = std::fs::remove_file(&book.icon_path);
@@ -695,7 +756,10 @@ impl Library {
                 return Ok(());
             }
             let url = &mirrors[mirror % mirrors.len()];
-            let check_slow = mirrors.len() > 1 && slow_switches < mirrors.len() * 2;
+            // With a speed limit, slowness is wanted: don't switch mirrors because of it.
+            let check_slow = mirrors.len() > 1
+                && slow_switches < mirrors.len() * 2
+                && self.settings().speed_limit == 0;
             match self.download_once(&client, book, url, &part, have, flag, check_slow) {
                 Ok(true) => return Ok(()),
                 Ok(false) => return Ok(()), // stopped
@@ -707,6 +771,9 @@ impl Library {
                     if e.to_string() == SLOW {
                         slow_switches += 1;
                         continue;
+                    }
+                    if e.to_string() == DISK_FULL {
+                        return Err(e);
                     }
                     attempt += 1;
                     let now = std::fs::metadata(&part).map(|m| m.len() as i64).unwrap_or(0);
@@ -778,6 +845,11 @@ impl Library {
         let mut speed = 0i64;
         let started = Instant::now();
         let start_done = done;
+        let mut limit: Option<i64> = None;
+        let mut limit_checked = Instant::now() - Duration::from_secs(10);
+        let mut limit_done = done;
+        let mut limit_since = Instant::now();
+        let mut prev_limit: Option<i64> = None;
         loop {
             if flag.load(Ordering::SeqCst) != RUN {
                 file.flush()?;
@@ -787,7 +859,14 @@ impl Library {
             if n == 0 {
                 break;
             }
-            file.write_all(&buf[..n]).context("Couldn't write to the library folder")?;
+            if let Err(e) = file.write_all(&buf[..n]) {
+                // ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL (Windows), ENOSPC (elsewhere).
+                if matches!(e.raw_os_error(), Some(39) | Some(112)) || (cfg!(unix) && e.raw_os_error() == Some(28)) {
+                    let _ = file.flush();
+                    bail!(DISK_FULL);
+                }
+                return Err(e).context("Couldn't write to the library folder");
+            }
             done += n as i64;
             window_bytes += n as i64;
             let el = window_start.elapsed().as_secs_f64();
@@ -800,6 +879,22 @@ impl Library {
             if last.elapsed().as_millis() >= 500 {
                 self.report(&book.info.id, done, total, speed, "");
                 last = Instant::now();
+            }
+            // Keep under the speed limit, shared by the downloads running now.
+            if let Some(limit) = self.limit_per_download(&mut limit_checked, &mut limit) {
+                // Start counting again when the limit changes, and every 10 s so a stall
+                // doesn't turn into a burst later.
+                if prev_limit != Some(limit) || limit_since.elapsed() > Duration::from_secs(10) {
+                    prev_limit = Some(limit);
+                    limit_done = done;
+                    limit_since = Instant::now();
+                }
+                let ahead = (done - limit_done) as f64 / limit as f64 - limit_since.elapsed().as_secs_f64();
+                if ahead > 0.0 {
+                    std::thread::sleep(Duration::from_secs_f64(ahead.min(1.0)));
+                }
+            } else {
+                prev_limit = None;
             }
             // Under 100 KB/s after 20 s: try another mirror.
             let secs = started.elapsed().as_secs_f64();
@@ -818,6 +913,17 @@ impl Library {
         }
         self.report(&book.info.id, done, total, 0, "");
         Ok(true)
+    }
+
+    /// This download's share of the speed limit (re-read every 2 s), or None without a limit.
+    fn limit_per_download(&self, checked: &mut Instant, limit: &mut Option<i64>) -> Option<i64> {
+        if checked.elapsed() >= Duration::from_secs(2) {
+            *checked = Instant::now();
+            let total = self.settings().speed_limit;
+            let running = self.running.lock().unwrap().len().max(1) as i64;
+            *limit = (total > 0).then(|| (total / running).max(16 * 1024));
+        }
+        *limit
     }
 
     /// Compare the file with the SHA-256 Kiwix publishes next to it.
@@ -966,6 +1072,10 @@ impl Library {
                 params![old_id, new_id],
             );
             let _ = conn.execute(
+                "UPDATE highlights SET book_id=?2 WHERE book_id=?1",
+                params![old_id, new_id],
+            );
+            let _ = conn.execute(
                 "UPDATE books SET last_opened=(SELECT last_opened FROM books WHERE id=?1) WHERE id=?2",
                 params![old_id, new_id],
             );
@@ -1064,6 +1174,102 @@ impl Library {
             .unwrap()
             .execute("DELETE FROM history WHERE id=?1", [id])?;
         Ok(())
+    }
+
+    // ------------------------------------------------------------ highlights and notes
+
+    pub fn add_highlight(&self, book_id: &str, path: &str, page_title: &str, text: &str, note: &str) -> Result<i64> {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() && note.trim().is_empty() {
+            bail!("Select some text on the page first.");
+        }
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO highlights(book_id, path, page_title, text, note, at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![book_id, path, page_title, text, note.trim(), paths::now_millis()],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn set_highlight_note(&self, id: i64, note: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("UPDATE highlights SET note=?2 WHERE id=?1", params![id, note.trim()])?;
+        // A page note left empty is nothing at all.
+        conn.execute("DELETE FROM highlights WHERE id=?1 AND text='' AND note=''", [id])?;
+        Ok(())
+    }
+
+    pub fn remove_highlight(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM highlights WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    /// Every highlight and note (newest first), or those of one page.
+    pub fn highlights(&self, page: Option<(&str, &str)>) -> Vec<Highlight> {
+        let titles: HashMap<String, String> = self
+            .books()
+            .into_iter()
+            .map(|b| (b.info.id, b.info.title))
+            .collect();
+        let conn = self.conn.lock().unwrap();
+        let map = |r: &rusqlite::Row| {
+            Ok(Highlight {
+                id: r.get(0)?,
+                book_id: r.get(1)?,
+                path: r.get(2)?,
+                page_title: r.get(3)?,
+                text: r.get(4)?,
+                note: r.get(5)?,
+                at: r.get(6)?,
+                book_title: String::new(),
+            })
+        };
+        let cols = "SELECT id, book_id, path, page_title, text, note, at FROM highlights";
+        let rows: Vec<Highlight> = match page {
+            Some((book, path)) => conn
+                .prepare(&format!("{cols} WHERE book_id=?1 AND path=?2 ORDER BY id"))
+                .and_then(|mut st| {
+                    st.query_map(params![book, path], map)
+                        .map(|it| it.filter_map(|r| r.ok()).collect())
+                })
+                .unwrap_or_default(),
+            None => conn
+                .prepare(&format!("{cols} ORDER BY at DESC LIMIT 5000"))
+                .and_then(|mut st| st.query_map([], map).map(|it| it.filter_map(|r| r.ok()).collect()))
+                .unwrap_or_default(),
+        };
+        rows.into_iter()
+            .map(|mut h| {
+                h.book_title = titles.get(&h.book_id).cloned().unwrap_or_default();
+                h
+            })
+            .collect()
+    }
+
+    // ------------------------------------------------------------ recent searches
+
+    pub fn recent_searches(&self) -> Vec<String> {
+        self.setting("recent_searches")
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn add_recent_search(&self, query: &str) {
+        let q = query.split_whitespace().collect::<Vec<_>>().join(" ");
+        if q.is_empty() || !self.settings().keep_history {
+            return;
+        }
+        let mut list = self.recent_searches();
+        list.retain(|x| !x.eq_ignore_ascii_case(&q));
+        list.insert(0, q);
+        list.truncate(12);
+        if let Ok(json) = serde_json::to_string(&list) {
+            let _ = self.set_setting("recent_searches", &json);
+        }
+    }
+
+    pub fn clear_recent_searches(&self) {
+        let _ = self.set_setting("recent_searches", "[]");
     }
 
     fn saved(&self, sql: &str, limit: u32) -> Vec<SavedPage> {
@@ -1255,6 +1461,33 @@ mod tests {
         let h = lib.history(10);
         assert_eq!(h.len(), 2);
         assert_eq!(h[0].title, "Two");
+        // Highlights and notes.
+        let id = lib.add_highlight("b1", "A/One", "One", "  some\n marked   text ", "").unwrap();
+        lib.add_highlight("b1", "A/One", "One", "", "a page note").unwrap();
+        assert!(lib.add_highlight("b1", "A/One", "One", " ", " ").is_err());
+        let page = lib.highlights(Some(("b1", "A/One")));
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].text, "some marked text");
+        lib.set_highlight_note(id, " why it matters ").unwrap();
+        assert_eq!(lib.highlights(None).iter().find(|h| h.id == id).unwrap().note, "why it matters");
+        let note_id = page[1].id;
+        lib.set_highlight_note(note_id, "").unwrap(); // an emptied page note goes away
+        assert_eq!(lib.highlights(None).len(), 1);
+        lib.remove_highlight(id).unwrap();
+        assert!(lib.highlights(None).is_empty());
+        // Recent searches: newest first, no repeats.
+        lib.add_recent_search("ray charles");
+        lib.add_recent_search("python");
+        lib.add_recent_search("Ray  Charles");
+        assert_eq!(lib.recent_searches(), vec!["Ray Charles", "python"]);
+        lib.clear_recent_searches();
+        assert!(lib.recent_searches().is_empty());
+        // Speed limit setting.
+        let mut s = lib.settings();
+        assert_eq!(s.speed_limit, 0);
+        s.speed_limit = 1_000_000;
+        lib.save_settings(&s).unwrap();
+        assert_eq!(lib.settings().speed_limit, 1_000_000);
         assert_eq!(human_size(14_386_000_000), "14.4 GB");
         assert_eq!(human_size(296_000_000), "296 MB");
         assert_eq!(safe_name("a/b: c?"), "a_b_ c_");

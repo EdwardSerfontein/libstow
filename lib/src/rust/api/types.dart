@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// A model the AI can use.
 class AiModel {
@@ -119,6 +119,9 @@ class AppSettings {
   /// Which AI model answers questions: "careful" or "quick".
   final String aiModel;
 
+  /// Download speed limit for all downloads together, in bytes per second; 0 = no limit.
+  final PlatformInt64 speedLimit;
+
   const AppSettings({
     required this.libraryDir,
     required this.parallelDownloads,
@@ -127,6 +130,7 @@ class AppSettings {
     required this.zoom,
     required this.keepHistory,
     required this.aiModel,
+    required this.speedLimit,
   });
 
   static Future<AppSettings> default_() =>
@@ -140,7 +144,8 @@ class AppSettings {
       darkPages.hashCode ^
       zoom.hashCode ^
       keepHistory.hashCode ^
-      aiModel.hashCode;
+      aiModel.hashCode ^
+      speedLimit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -153,7 +158,8 @@ class AppSettings {
           darkPages == other.darkPages &&
           zoom == other.zoom &&
           keepHistory == other.keepHistory &&
-          aiModel == other.aiModel;
+          aiModel == other.aiModel &&
+          speedLimit == other.speedLimit;
 }
 
 /// Progress of an answer.
@@ -522,6 +528,57 @@ class DiskSpace {
           total == other.total;
 }
 
+/// Text marked while reading, with an optional note. A note about a whole page has no text.
+class Highlight {
+  final PlatformInt64 id;
+  final String bookId;
+  final String bookTitle;
+  final String path;
+  final String pageTitle;
+  final String text;
+  final String note;
+  final PlatformInt64 at;
+
+  const Highlight({
+    required this.id,
+    required this.bookId,
+    required this.bookTitle,
+    required this.path,
+    required this.pageTitle,
+    required this.text,
+    required this.note,
+    required this.at,
+  });
+
+  static Future<Highlight> default_() =>
+      RustLib.instance.api.crateApiTypesHighlightDefault();
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      bookId.hashCode ^
+      bookTitle.hashCode ^
+      path.hashCode ^
+      pageTitle.hashCode ^
+      text.hashCode ^
+      note.hashCode ^
+      at.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Highlight &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          bookId == other.bookId &&
+          bookTitle == other.bookTitle &&
+          path == other.path &&
+          pageTitle == other.pageTitle &&
+          text == other.text &&
+          note == other.note &&
+          at == other.at;
+}
+
 class LibraryEvent {
   /// "books" (the list changed), "progress", "server" or "updates".
   final String kind;
@@ -563,6 +620,29 @@ class LibraryEvent {
           total == other.total &&
           speed == other.speed &&
           message == other.message;
+}
+
+/// What opening .zim files (from Explorer) did.
+class OpenedFiles {
+  /// Books to show, added now or already in the library.
+  final List<String> bookIds;
+  final List<String> problems;
+
+  const OpenedFiles({required this.bookIds, required this.problems});
+
+  static Future<OpenedFiles> default_() =>
+      RustLib.instance.api.crateApiTypesOpenedFilesDefault();
+
+  @override
+  int get hashCode => bookIds.hashCode ^ problems.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OpenedFiles &&
+          runtimeType == other.runtimeType &&
+          bookIds == other.bookIds &&
+          problems == other.problems;
 }
 
 /// A page of a book: what the reader shows.
@@ -713,6 +793,49 @@ class SearchHit {
           path == other.path &&
           snippet == other.snippet &&
           wordCount == other.wordCount;
+}
+
+/// Sharing the library with phones and other computers on the home network.
+class ShareStatus {
+  final bool sharing;
+
+  /// The address to open on the other device (http://192.168.1.20:48180).
+  final String url;
+
+  /// QR code of the address: `qr_width` × `qr_width` modules, row by row, true = dark.
+  final List<bool> qr;
+  final int qrWidth;
+  final String error;
+
+  const ShareStatus({
+    required this.sharing,
+    required this.url,
+    required this.qr,
+    required this.qrWidth,
+    required this.error,
+  });
+
+  static Future<ShareStatus> default_() =>
+      RustLib.instance.api.crateApiTypesShareStatusDefault();
+
+  @override
+  int get hashCode =>
+      sharing.hashCode ^
+      url.hashCode ^
+      qr.hashCode ^
+      qrWidth.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShareStatus &&
+          runtimeType == other.runtimeType &&
+          sharing == other.sharing &&
+          url == other.url &&
+          qr == other.qr &&
+          qrWidth == other.qrWidth &&
+          error == other.error;
 }
 
 class Suggestion {

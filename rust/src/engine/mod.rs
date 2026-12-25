@@ -5,4 +5,5 @@ pub mod library;
 pub mod paths;
 pub mod search;
 pub mod server;
+pub mod share;
 pub mod tools;

@@ -5,7 +5,29 @@ import 'package:material_ui/material_ui.dart';
 import 'rust/api/app.dart' as api;
 import 'rust/api/types.dart';
 
-enum Section { library, ask, catalog, bookmarks, history, search }
+enum Section { library, ask, catalog, bookmarks, highlights, history, search }
+
+extension AppSettingsCopy on AppSettings {
+  AppSettings copyWith({
+    String? libraryDir,
+    int? parallelDownloads,
+    bool? checkUpdates,
+    bool? darkPages,
+    double? zoom,
+    bool? keepHistory,
+    String? aiModel,
+    int? speedLimit,
+  }) => AppSettings(
+    libraryDir: libraryDir ?? this.libraryDir,
+    parallelDownloads: parallelDownloads ?? this.parallelDownloads,
+    checkUpdates: checkUpdates ?? this.checkUpdates,
+    darkPages: darkPages ?? this.darkPages,
+    zoom: zoom ?? this.zoom,
+    keepHistory: keepHistory ?? this.keepHistory,
+    aiModel: aiModel ?? this.aiModel,
+    speedLimit: speedLimit ?? this.speedLimit,
+  );
+}
 
 /// Errors from Rust arrive as "AnyhowException(message)": keep the message.
 String cleanError(Object e) {
@@ -38,7 +60,8 @@ class AskTurn {
   DateTime readingSince = DateTime.now();
   String error = '';
 
-  bool get busy => const ['searching', 'starting', 'reading', 'writing'].contains(status);
+  bool get busy =>
+      const ['searching', 'starting', 'reading', 'writing'].contains(status);
 
   void apply(AskEvent e) {
     switch (e.kind) {
@@ -93,6 +116,7 @@ class AppState extends ChangeNotifier {
     zoom: 1,
     keepHistory: true,
     aiModel: 'careful',
+    speedLimit: 0,
   );
   List<Book> books = [];
   bool loaded = false;
@@ -109,6 +133,28 @@ class AppState extends ChangeNotifier {
   List<Suggestion> titleHits = [];
   List<SearchGroup> groups = [];
   String? searchError;
+
+  /// A corrected spelling when a search found nothing.
+  String didYouMean = '';
+
+  /// Show the results of one book only ('' = all books).
+  String searchFilter = '';
+  List<String> recentSearches = [];
+
+  /// The latest page read in each of the last few books.
+  List<SavedPage> continueReading = [];
+
+  /// Free space where new books are saved.
+  DiskSpace? space;
+
+  /// Sharing on the home network (null = not loaded yet).
+  ShareStatus? share;
+  bool shareBusy = false;
+
+  /// A book to open in the reader (from Explorer or the command line); the home page
+  /// opens it and sets this back to null.
+  final openRequest = ValueNotifier<String?>(null);
+  final List<String> _pendingFiles = [];
 
   final catalog = CatalogState();
 
@@ -129,7 +175,7 @@ class AppState extends ChangeNotifier {
   Timer? _refreshTimer;
   int _searchSeq = 0;
 
-  Future<void> start() async {
+  Future<void> start({List<String> files = const []}) async {
     try {
       settings = await api.start();
     } catch (e) {
@@ -137,9 +183,87 @@ class AppState extends ChangeNotifier {
     }
     readerReady = await api.readerInstalled();
     _events = api.watchLibrary().listen(_onEvent);
+    savedChanged.addListener(_loadRecent);
     await refresh();
+    _loadRecent();
+    api
+        .recentSearches()
+        .then((r) {
+          recentSearches = r;
+          notifyListeners();
+        })
+        .catchError((_) {});
     loaded = true;
     if (!readerReady) installReader();
+    notifyListeners();
+    if (files.isNotEmpty) openFiles(files);
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final pages = await api.history(limit: 200);
+      final seen = <String>{};
+      continueReading = [
+        for (final p in pages)
+          if (seen.add(p.bookId) &&
+              bookById(p.bookId)?.state == BookState.ready)
+            p,
+      ].take(4).toList();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Open .zim files: add the new ones and show the first in the reader.
+  Future<void> openFiles(List<String> files) async {
+    final zims = files.where((f) => f.toLowerCase().endsWith('.zim')).toList();
+    if (zims.isEmpty) return;
+    if (!readerReady) {
+      _pendingFiles.addAll(zims);
+      messages.add('The book opens when the reader is ready');
+      return;
+    }
+    try {
+      final r = await api.openBookFiles(paths: zims);
+      if (r.problems.isNotEmpty) messages.add(r.problems.join('\n'));
+      await refresh();
+      if (r.bookIds.isNotEmpty) {
+        section = Section.library;
+        notifyListeners();
+        openRequest.value = r.bookIds.first;
+      }
+    } catch (e) {
+      messages.add(cleanError(e));
+    }
+  }
+
+  // ------------------------------------------------------------ sharing
+
+  Future<void> loadShare() async {
+    share = await api.sharingStatus();
+    notifyListeners();
+  }
+
+  Future<void> startSharing() async {
+    shareBusy = true;
+    notifyListeners();
+    try {
+      share = await api.startSharing();
+    } catch (e) {
+      share = ShareStatus(
+        sharing: false,
+        url: '',
+        qr: const [],
+        qrWidth: 0,
+        error: cleanError(e),
+      );
+    }
+    shareBusy = false;
+    notifyListeners();
+  }
+
+  Future<void> stopSharing() async {
+    await api.stopSharing();
+    share = await api.sharingStatus();
     notifyListeners();
   }
 
@@ -149,6 +273,7 @@ class AppState extends ChangeNotifier {
     _askSub?.cancel();
     _refreshTimer?.cancel();
     messages.close();
+    openRequest.dispose();
     super.dispose();
   }
 
@@ -201,6 +326,9 @@ class AppState extends ChangeNotifier {
   Future<void> refresh() async {
     try {
       books = await api.books();
+    } catch (_) {}
+    try {
+      space = await api.diskSpace(path: settings.libraryDir);
     } catch (_) {}
     notifyListeners();
   }
@@ -255,29 +383,39 @@ class AppState extends ChangeNotifier {
 
   void installAi(String model) {
     aiInstallError = null;
-    aiInstalling = const ToolProgress(stage: 'downloading', downloaded: 0, total: 0, message: '');
+    aiInstalling = const ToolProgress(
+      stage: 'downloading',
+      downloaded: 0,
+      total: 0,
+      message: '',
+    );
     notifyListeners();
-    api.installAi(model: model).listen((p) async {
-      aiInstalling = p;
-      if (p.stage == 'done') {
-        aiInstalling = null;
-        settings = await api.settings();
-        await loadAi();
-        api.warmUpAi();
-      } else if (p.stage == 'error') {
-        aiInstalling = null;
-        aiInstallError = p.message;
-      }
-      notifyListeners();
-    }, onError: (Object e) {
-      aiInstalling = null;
-      aiInstallError = cleanError(e);
-      notifyListeners();
-    });
+    api
+        .installAi(model: model)
+        .listen(
+          (p) async {
+            aiInstalling = p;
+            if (p.stage == 'done') {
+              aiInstalling = null;
+              settings = await api.settings();
+              await loadAi();
+              api.warmUpAi();
+            } else if (p.stage == 'error') {
+              aiInstalling = null;
+              aiInstallError = p.message;
+            }
+            notifyListeners();
+          },
+          onError: (Object e) {
+            aiInstalling = null;
+            aiInstallError = cleanError(e);
+            notifyListeners();
+          },
+        );
   }
 
   Future<void> useAiModel(String key) async {
-    await saveSettings(_withModel(key));
+    await saveSettings(settings.copyWith(aiModel: key));
     await loadAi();
   }
 
@@ -290,19 +428,13 @@ class AppState extends ChangeNotifier {
     await loadAi();
   }
 
-  AppSettings _withModel(String key) => AppSettings(
-    libraryDir: settings.libraryDir,
-    parallelDownloads: settings.parallelDownloads,
-    checkUpdates: settings.checkUpdates,
-    darkPages: settings.darkPages,
-    zoom: settings.zoom,
-    keepHistory: settings.keepHistory,
-    aiModel: key,
-  );
-
   bool get answering => askTurns.isNotEmpty && askTurns.last.busy;
 
-  void ask(String question, {List<String> bookIds = const [], String scope = ''}) {
+  void ask(
+    String question, {
+    List<String> bookIds = const [],
+    String scope = '',
+  }) {
     final q = question.trim();
     if (q.isEmpty) return;
     _askSub?.cancel();
@@ -349,6 +481,11 @@ class AppState extends ChangeNotifier {
         installing = null;
         readerReady = true;
         await refresh();
+        if (_pendingFiles.isNotEmpty) {
+          final files = List<String>.of(_pendingFiles);
+          _pendingFiles.clear();
+          openFiles(files);
+        }
       } else if (p.stage == 'error') {
         installing = null;
         installError = p.message;
@@ -407,8 +544,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveSettings(AppSettings s) async {
     try {
+      final folderChanged = s.libraryDir != settings.libraryDir;
       await api.saveSettings(settings: s);
       settings = s;
+      if (!s.keepHistory) {
+        recentSearches = [];
+        continueReading = [];
+      }
+      if (folderChanged) await refresh();
     } catch (e) {
       messages.add(cleanError(e));
     }
@@ -418,9 +561,12 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------ search
 
   Future<void> search(String q) async {
+    final changed = q.trim() != query;
     query = q.trim();
     section = Section.search;
     final seq = ++_searchSeq;
+    if (changed) searchFilter = '';
+    didYouMean = '';
     if (query.isEmpty) {
       titleHits = [];
       groups = [];
@@ -439,6 +585,13 @@ class AppState extends ChangeNotifier {
       if (seq != _searchSeq) return;
       titleHits = results[0] as List<Suggestion>;
       groups = results[1] as List<SearchGroup>;
+      if (titleHits.isEmpty && groups.every((g) => g.total == 0)) {
+        searching = false;
+        notifyListeners();
+        final fixed = await api.didYouMean(query: query);
+        if (seq != _searchSeq) return;
+        didYouMean = fixed.toLowerCase() == query.toLowerCase() ? '' : fixed;
+      }
     } catch (e) {
       if (seq != _searchSeq) return;
       searchError = cleanError(e);
@@ -446,6 +599,27 @@ class AppState extends ChangeNotifier {
       groups = [];
     }
     searching = false;
+    notifyListeners();
+  }
+
+  /// Keep the current search in the recent list (on Enter, or when a result is opened).
+  Future<void> rememberSearch() async {
+    if (query.isEmpty || !settings.keepHistory) return;
+    try {
+      await api.addRecentSearch(query: query);
+      recentSearches = await api.recentSearches();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> clearRecentSearches() async {
+    await api.clearRecentSearches();
+    recentSearches = [];
+    notifyListeners();
+  }
+
+  void filterSearch(String bookId) {
+    searchFilter = bookId;
     notifyListeners();
   }
 

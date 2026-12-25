@@ -80,6 +80,10 @@ Future<List<String>> addBookFiles() =>
 Future<List<String>> addBookPaths({required List<String> paths}) =>
     RustLib.instance.api.crateApiAppAddBookPaths(paths: paths);
 
+/// Open .zim files given on the command line or from Explorer: new ones are added.
+Future<OpenedFiles> openBookFiles({required List<String> paths}) =>
+    RustLib.instance.api.crateApiAppOpenBookFiles(paths: paths);
+
 Future<int> checkUpdates() => RustLib.instance.api.crateApiAppCheckUpdates();
 
 Future<void> updateBook({required String id}) =>
@@ -136,6 +140,19 @@ Future<List<Suggestion>> suggest({
   count: count,
 );
 
+/// A corrected spelling of a search that found nothing, or "".
+Future<String> didYouMean({required String query}) =>
+    RustLib.instance.api.crateApiAppDidYouMean(query: query);
+
+Future<List<String>> recentSearches() =>
+    RustLib.instance.api.crateApiAppRecentSearches();
+
+Future<void> addRecentSearch({required String query}) =>
+    RustLib.instance.api.crateApiAppAddRecentSearch(query: query);
+
+Future<void> clearRecentSearches() =>
+    RustLib.instance.api.crateApiAppClearRecentSearches();
+
 Future<void> recordVisit({
   required String bookId,
   required String path,
@@ -172,6 +189,46 @@ Future<void> removeBookmark({required String bookId, required String path}) =>
 
 Future<bool> isBookmarked({required String bookId, required String path}) =>
     RustLib.instance.api.crateApiAppIsBookmarked(bookId: bookId, path: path);
+
+/// Save marked text (or, with no text, a note about the page). Returns its id.
+Future<PlatformInt64> addHighlight({
+  required String bookId,
+  required String path,
+  required String pageTitle,
+  required String text,
+  required String note,
+}) => RustLib.instance.api.crateApiAppAddHighlight(
+  bookId: bookId,
+  path: path,
+  pageTitle: pageTitle,
+  text: text,
+  note: note,
+);
+
+Future<void> setHighlightNote({
+  required PlatformInt64 id,
+  required String note,
+}) => RustLib.instance.api.crateApiAppSetHighlightNote(id: id, note: note);
+
+Future<void> removeHighlight({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiAppRemoveHighlight(id: id);
+
+Future<List<Highlight>> highlights() =>
+    RustLib.instance.api.crateApiAppHighlights();
+
+Future<List<Highlight>> pageHighlights({
+  required String bookId,
+  required String path,
+}) =>
+    RustLib.instance.api.crateApiAppPageHighlights(bookId: bookId, path: path);
+
+Future<ShareStatus> startSharing() =>
+    RustLib.instance.api.crateApiAppStartSharing();
+
+Future<void> stopSharing() => RustLib.instance.api.crateApiAppStopSharing();
+
+Future<ShareStatus> sharingStatus() =>
+    RustLib.instance.api.crateApiAppSharingStatus();
 
 Future<AppSettings> settings() => RustLib.instance.api.crateApiAppSettings();
 

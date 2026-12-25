@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import 'ask_page.dart';
 import 'catalog_page.dart';
+import 'highlights_page.dart';
 import 'library_page.dart';
+import 'reader_page.dart';
 import 'saved_pages.dart';
+import 'share_dialog.dart';
 import 'search_page.dart';
 import 'settings_dialog.dart';
 import 'widgets.dart';
@@ -36,14 +39,35 @@ class _HomePageState extends State<HomePage> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(m)));
     });
+    state.openRequest.addListener(_openRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openRequested());
+  }
+
+  void _openRequested() {
+    final id = state.openRequest.value;
+    if (id == null || !mounted) return;
+    state.openRequest.value = null;
+    // Show it on top of whatever is open.
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    openReader(context, state, id);
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
     _messages?.cancel();
+    state.openRequest.removeListener(_openRequested);
     _search.dispose();
     super.dispose();
+  }
+
+  /// Search for a recent or corrected search, as if typed.
+  Future<void> _searchFor(String q) async {
+    _debounce?.cancel();
+    _search.text = q;
+    setState(() {});
+    await state.search(q);
+    state.rememberSearch();
   }
 
   void _onSearch(String q) {
@@ -87,8 +111,9 @@ class _HomePageState extends State<HomePage> {
       Section.ask => AskPage(state: state),
       Section.catalog => CatalogPage(state: state),
       Section.bookmarks => SavedPagesPage(state: state, history: false),
+      Section.highlights => HighlightsPage(state: state),
       Section.history => SavedPagesPage(state: state, history: true),
-      Section.search => SearchPage(state: state),
+      Section.search => SearchPage(state: state, onSearch: _searchFor),
     };
   }
 
@@ -114,13 +139,12 @@ class _HomePageState extends State<HomePage> {
             child: TextField(
               controller: _search,
               onChanged: _onSearch,
-              onSubmitted: (q) {
+              onSubmitted: (q) async {
                 _debounce?.cancel();
-                state.search(q);
+                await state.search(q);
+                state.rememberSearch();
               },
-              onTap: () {
-                if (_search.text.isNotEmpty) state.setSection(Section.search);
-              },
+              onTap: () => state.setSection(Section.search),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: 'Search all books',
@@ -171,8 +195,34 @@ class _HomePageState extends State<HomePage> {
             Icons.bookmark,
             'Bookmarks',
           ),
+          _nav(
+            Section.highlights,
+            Icons.border_color_outlined,
+            Icons.border_color,
+            'Highlights & notes',
+          ),
           _nav(Section.history, Icons.history, Icons.history, 'History'),
           const Spacer(),
+          if (state.share?.sharing ?? false)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+              child: ListTile(
+                leading: Icon(
+                  Icons.wifi_tethering,
+                  color: theme.colorScheme.primary,
+                ),
+                title: const Text('Sharing on Wi-Fi'),
+                subtitle: Text(
+                  state.share!.url.replaceFirst('http://', ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                onTap: () => showShareDialog(context, state),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
             child: ListTile(

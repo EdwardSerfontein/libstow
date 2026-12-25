@@ -7,20 +7,54 @@ import 'widgets.dart';
 
 /// Results of a search across every book in the library.
 class SearchPage extends StatelessWidget {
-  const SearchPage({super.key, required this.state});
+  const SearchPage({super.key, required this.state, required this.onSearch});
 
   final AppState state;
+
+  /// Search for these words, as if typed in the search box.
+  final void Function(String) onSearch;
+
+  void _open(BuildContext context, String bookId, String path) {
+    state.rememberSearch();
+    openReader(context, state, bookId, path: path);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (state.query.isEmpty) {
-      return const EmptyNote(
+      return EmptyNote(
         icon: Icons.search,
         title: 'Search every book at once',
         text:
             'Type in the search box on the left. Libstow looks for page titles '
             'and for pages that mention your words, in all your books.',
+        action: state.recentSearches.isEmpty
+            ? null
+            : Column(
+                children: [
+                  Text('Recent searches', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final q in state.recentSearches)
+                        ActionChip(
+                          avatar: const Icon(Icons.history, size: 16),
+                          label: Text(q),
+                          onPressed: () => onSearch(q),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: state.clearRecentSearches,
+                    child: const Text('Clear recent searches'),
+                  ),
+                ],
+              ),
       );
     }
     if (state.readyBooks.isEmpty) {
@@ -39,6 +73,13 @@ class SearchPage extends StatelessWidget {
         !state.searching &&
         state.titleHits.isEmpty &&
         state.groups.every((g) => g.total == 0);
+    final filter = state.searchFilter;
+    final found = state.groups
+        .where((g) => g.total > 0 && !g.titlesOnly)
+        .toList();
+    final titleHits = state.titleHits
+        .where((s) => filter.isEmpty || s.bookId == filter)
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,6 +90,27 @@ class SearchPage extends StatelessWidget {
             style: theme.textTheme.headlineSmall,
           ),
         ),
+        if (found.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: const Text('All books'),
+                  selected: filter.isEmpty,
+                  onSelected: (_) => state.filterSearch(''),
+                ),
+                for (final g in found)
+                  ChoiceChip(
+                    label: Text('${g.bookTitle} (${formatCount(g.total)})'),
+                    selected: filter == g.bookId,
+                    onSelected: (_) => state.filterSearch(g.bookId),
+                  ),
+              ],
+            ),
+          ),
         if (state.searching) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: state.searchError != null
@@ -64,34 +126,37 @@ class SearchPage extends StatelessWidget {
                   text:
                       'None of your ${state.readyBooks.length} books mention '
                       '“${state.query}”. Try fewer or other words.',
+                  action: state.didYouMean.isEmpty
+                      ? null
+                      : FilledButton.tonalIcon(
+                          onPressed: () => onSearch(state.didYouMean),
+                          icon: const Icon(Icons.spellcheck),
+                          label: Text('Did you mean “${state.didYouMean}”?'),
+                        ),
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   children: [
-                    if (state.titleHits.isNotEmpty) ...[
+                    if (titleHits.isNotEmpty) ...[
                       _GroupHeader(title: 'Pages with this title'),
                       Card.outlined(
                         margin: const EdgeInsets.only(bottom: 16),
                         child: Column(
                           children: [
-                            for (final s in state.titleHits)
+                            for (final s in titleHits)
                               ListTile(
                                 leading: _bookIcon(s.bookId),
                                 title: Text(s.title),
                                 subtitle: Text(s.bookTitle),
-                                onTap: () => openReader(
-                                  context,
-                                  state,
-                                  s.bookId,
-                                  path: s.path,
-                                ),
+                                onTap: () => _open(context, s.bookId, s.path),
                               ),
                           ],
                         ),
                       ),
                     ],
-                    for (final g in state.groups)
-                      if (g.total > 0 && !g.titlesOnly) _group(context, g),
+                    for (final g in found)
+                      if (filter.isEmpty || g.bookId == filter)
+                        _group(context, g),
                   ],
                 ),
         ),
@@ -132,8 +197,7 @@ class SearchPage extends StatelessWidget {
                     maxLines: 2,
                     style: theme.textTheme.bodySmall,
                   ),
-                  onTap: () =>
-                      openReader(context, state, g.bookId, path: h.path),
+                  onTap: () => _open(context, g.bookId, h.path),
                 ),
               if (g.hits.length < g.total)
                 Padding(

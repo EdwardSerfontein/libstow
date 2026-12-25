@@ -42,15 +42,30 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     bool? checkUpdates,
     bool? keepHistory,
     String? aiModel,
-  }) => AppSettings(
-    libraryDir: libraryDir ?? s.libraryDir,
-    parallelDownloads: parallel ?? s.parallelDownloads,
-    checkUpdates: checkUpdates ?? s.checkUpdates,
-    darkPages: s.darkPages,
-    zoom: s.zoom,
-    keepHistory: keepHistory ?? s.keepHistory,
-    aiModel: aiModel ?? s.aiModel,
+    bool? darkPages,
+    double? zoom,
+    int? speedLimit,
+  }) => s.copyWith(
+    libraryDir: libraryDir,
+    parallelDownloads: parallel,
+    checkUpdates: checkUpdates,
+    keepHistory: keepHistory,
+    aiModel: aiModel,
+    darkPages: darkPages,
+    zoom: zoom,
+    speedLimit: speedLimit,
   );
+
+  static const _limits = <int, String>{
+    0: 'No limit',
+    5000000: '5 MB/s',
+    2000000: '2 MB/s',
+    1000000: '1 MB/s',
+    500000: '500 KB/s',
+    250000: '250 KB/s',
+  };
+
+  static const _zooms = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +122,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   ),
                 ],
               ),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Download speed limit'),
+                        Text(
+                          'Leaves room for other things on the internet. Applies to all downloads together.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  DropdownButton<int>(
+                    value: _limits.containsKey(s.speedLimit) ? s.speedLimit : 0,
+                    items: [
+                      for (final e in _limits.entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: (v) => setState(() => s = _with(speedLimit: v)),
+                  ),
+                ],
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.checkUpdates,
@@ -124,6 +164,36 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 subtitle: const Text(
                   'Turning this off also clears the history.',
                 ),
+              ),
+              const Divider(height: 32),
+              Text('Reading', style: theme.textTheme.titleSmall),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: s.darkPages,
+                onChanged: (v) => setState(() => s = _with(darkPages: v)),
+                title: const Text('Dark pages'),
+                subtitle: const Text(
+                  'Light text on a dark background. Pictures keep their colours.',
+                ),
+              ),
+              Row(
+                children: [
+                  const Expanded(child: Text('Text size of pages')),
+                  DropdownButton<double>(
+                    value: _zooms.reduce(
+                      (a, b) =>
+                          (a - s.zoom).abs() <= (b - s.zoom).abs() ? a : b,
+                    ),
+                    items: [
+                      for (final z in _zooms)
+                        DropdownMenuItem(
+                          value: z,
+                          child: Text('${(z * 100).round()} %'),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => s = _with(zoom: v)),
+                  ),
+                ],
               ),
               const Divider(height: 32),
               ..._aiSection(theme),
@@ -158,7 +228,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  String _appVersion() => '1.1';
+  String _appVersion() => '1.2';
 
   List<Widget> _aiSection(ThemeData theme) {
     final ai = widget.state.ai;
@@ -177,7 +247,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(
-            s.aiModel == m.key ? Icons.radio_button_checked : Icons.radio_button_off,
+            s.aiModel == m.key
+                ? Icons.radio_button_checked
+                : Icons.radio_button_off,
             color: s.aiModel == m.key ? theme.colorScheme.primary : null,
           ),
           title: Text(m.name),
@@ -188,11 +260,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
               await widget.state.removeAiModel(m.key);
-              if (mounted) setState(() {});
+              if (!mounted) return;
+              // Don't keep choosing a model that's gone.
+              final left =
+                  widget.state.ai?.models.where((x) => x.installed).toList() ??
+                  [];
+              setState(() {
+                if (s.aiModel == m.key && left.isNotEmpty) {
+                  s = _with(aiModel: left.first.key);
+                }
+              });
             },
           ),
         ),
-      for (final m in ai.models.where((m) => !m.installed && installed.isNotEmpty))
+      for (final m in ai.models.where(
+        (m) => !m.installed && installed.isNotEmpty,
+      ))
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.download_outlined),
