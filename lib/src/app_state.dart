@@ -154,6 +154,9 @@ class AppState extends ChangeNotifier {
   /// A book to open in the reader (from Explorer or the command line); the home page
   /// opens it and sets this back to null.
   final openRequest = ValueNotifier<String?>(null);
+
+  /// A page to show in the reader (a link from Findstow).
+  final pageRequest = ValueNotifier<PageLink?>(null);
   final List<String> _pendingFiles = [];
 
   final catalog = CatalogState();
@@ -213,8 +216,16 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Open .zim files: add the new ones and show the first in the reader.
+  /// Open .zim files: add the new ones and show the first in the reader. A
+  /// `libstow://page?book=…&path=…` link (from Findstow) opens that page instead.
   Future<void> openFiles(List<String> files) async {
+    final link = files.map(PageLink.parse).whereType<PageLink>().firstOrNull;
+    if (link != null) {
+      section = Section.library;
+      notifyListeners();
+      pageRequest.value = link;
+      return;
+    }
     final zims = files.where((f) => f.toLowerCase().endsWith('.zim')).toList();
     if (zims.isEmpty) return;
     if (!readerReady) {
@@ -274,6 +285,7 @@ class AppState extends ChangeNotifier {
     _refreshTimer?.cancel();
     messages.close();
     openRequest.dispose();
+    pageRequest.dispose();
     super.dispose();
   }
 
@@ -481,6 +493,12 @@ class AppState extends ChangeNotifier {
         installing = null;
         readerReady = true;
         await refresh();
+        // A page asked for before the reader was ready.
+        final link = pageRequest.value;
+        if (link != null) {
+          pageRequest.value = null;
+          pageRequest.value = link;
+        }
         if (_pendingFiles.isNotEmpty) {
           final files = List<String>.of(_pendingFiles);
           _pendingFiles.clear();
@@ -712,5 +730,29 @@ class AppState extends ChangeNotifier {
     }
     c.loading = false;
     notifyListeners();
+  }
+}
+
+/// A `libstow://page?book=<id>&path=<path>[&highlight=<id>][&find=<words>]` link.
+class PageLink {
+  const PageLink({required this.bookId, required this.path, this.highlight, this.find});
+
+  final String bookId;
+  final String path;
+  final int? highlight;
+  final String? find;
+
+  static PageLink? parse(String text) {
+    if (!text.toLowerCase().startsWith('libstow://')) return null;
+    final uri = Uri.tryParse(text.trim());
+    final book = uri?.queryParameters['book'] ?? '';
+    if (uri == null || uri.host != 'page' || book.isEmpty) return null;
+    final find = uri.queryParameters['find'];
+    return PageLink(
+      bookId: book,
+      path: uri.queryParameters['path'] ?? '',
+      highlight: int.tryParse(uri.queryParameters['highlight'] ?? ''),
+      find: find == null || find.trim().isEmpty ? null : find,
+    );
   }
 }

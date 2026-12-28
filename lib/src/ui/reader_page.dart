@@ -20,6 +20,7 @@ Future<void> openReader(
   String path = '',
   bool random = false,
   int? highlight,
+  String? find,
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute(
@@ -29,6 +30,7 @@ Future<void> openReader(
         path: path,
         random: random,
         highlight: highlight,
+        find: find,
       ),
     ),
   );
@@ -277,6 +279,7 @@ class ReaderPage extends StatefulWidget {
     this.path = '',
     this.random = false,
     this.highlight,
+    this.find,
   });
 
   final AppState state;
@@ -286,6 +289,9 @@ class ReaderPage extends StatefulWidget {
 
   /// A highlight to scroll to once the page is open.
   final int? highlight;
+
+  /// Words to find on the page once it is open (from Findstow).
+  final String? find;
 
   @override
   State<ReaderPage> createState() => _ReaderPageState();
@@ -369,7 +375,10 @@ class _ReaderPageState extends State<ReaderPage> {
         _web.title.listen(_onTitle),
         _web.loadingState.listen((s) {
           if (mounted) setState(() => _loading = s == LoadingState.loading);
-          if (s == LoadingState.navigationCompleted) _applyHighlights();
+          if (s == LoadingState.navigationCompleted) {
+            _applyHighlights();
+            _findOnOpen();
+          }
         }),
         _web.historyChanged.listen((h) {
           if (mounted) {
@@ -744,6 +753,20 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   // ------------------------------------------------------------ find on page
+
+  /// The words Findstow asked to find, once, when the first page is open.
+  late String? _pendingFind = widget.find;
+
+  Future<void> _findOnOpen() async {
+    final q = _pendingFind?.trim() ?? '';
+    _pendingFind = null;
+    if (q.isEmpty || !mounted) return;
+    _findField.text = q;
+    setState(() => _finding = true);
+    // Give the page a moment to lay out first.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (mounted) await _find();
+  }
 
   Future<void> _find({bool back = false}) async {
     final q = _findField.text;

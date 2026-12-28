@@ -4,6 +4,10 @@ An offline library for Windows: download Wikipedia, dictionaries, medical and re
 programming documentation and more, then read and search them without an internet connection.
 Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/kiwix/kiwix-tools).
 
+## Works with Findstow
+
+[Findstow](https://github.com/EdwardSerfontein/findstow) searches your highlights, notes, bookmarks and books together with the other Stow apps, and opens a result here at the exact spot through a `libstow://` link. If Libstow is already open, it comes forward and shows the page, with the highlight or the words found.
+
 ## Features
 
 **Get books**

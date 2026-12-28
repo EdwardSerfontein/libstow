@@ -40,7 +40,11 @@ class _HomePageState extends State<HomePage> {
         ..showSnackBar(SnackBar(content: Text(m)));
     });
     state.openRequest.addListener(_openRequested);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openRequested());
+    state.pageRequest.addListener(_pageRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openRequested();
+      _pageRequested();
+    });
   }
 
   void _openRequested() {
@@ -52,11 +56,27 @@ class _HomePageState extends State<HomePage> {
     openReader(context, state, id);
   }
 
+  void _pageRequested() {
+    final link = state.pageRequest.value;
+    if (link == null || !mounted || !state.readerReady) return;
+    state.pageRequest.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    openReader(
+      context,
+      state,
+      link.bookId,
+      path: link.path,
+      highlight: link.highlight,
+      find: link.find,
+    );
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
     _messages?.cancel();
     state.openRequest.removeListener(_openRequested);
+    state.pageRequest.removeListener(_pageRequested);
     _search.dispose();
     super.dispose();
   }
