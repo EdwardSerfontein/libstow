@@ -8,6 +8,11 @@ Flutter UI + Rust core, reading ZIM files with [kiwix-tools](https://github.com/
 
 [Findstow](https://github.com/EdwardSerfontein/findstow) searches your highlights, notes, bookmarks and books together with the other Stow apps, and opens a result here at the exact spot through a `libstow://` link. If Libstow is already open, it comes forward and shows the page, with the highlight or the words found.
 
+## Works with the other Stow apps (new in 1.3)
+
+- A link that leaves a book offers **Save to Sitestow**, or **Download with Reelstow** for a video.
+- The reader's menu has **Find the selection in Findstow** and **Add to a project** (in [Homestow](https://github.com/EdwardSerfontein/homestow)).
+
 ## Features
 
 **Get books**
