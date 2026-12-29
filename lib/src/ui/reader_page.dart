@@ -8,6 +8,7 @@ import 'package:webview_windows/webview_windows.dart';
 import '../app_state.dart';
 import '../rust/api/app.dart' as api;
 import '../rust/api/types.dart';
+import '../stow_links.dart';
 import 'ask_page.dart';
 import 'highlights_page.dart';
 import 'widgets.dart';
@@ -496,6 +497,7 @@ class _ReaderPageState extends State<ReaderPage> {
             content: const Text(
               'Highlighted. Find it again in Highlights & notes.',
             ),
+            persist: false,
             action: SnackBarAction(
               label: 'Add a note',
               onPressed: () async {
@@ -620,14 +622,63 @@ class _ReaderPageState extends State<ReaderPage> {
       return;
     }
     if (m is Map && m['type'] == 'external' && m['url'] is String) {
-      api.openExternal(url: m['url'] as String).catchError((_) {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Opened in your browser (this link leaves the book)'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      final url = m['url'] as String;
+      api.openExternal(url: url).catchError((_) {});
+      final video = isVideoLink(url);
+      final keep = isWebLink(url) && hasStowApp(video ? 'Reelstow' : 'Sitestow');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Opened in your browser (this link leaves the book)',
+            ),
+            duration: Duration(seconds: keep ? 6 : 2),
+            persist: false,
+            action: keep
+                ? SnackBarAction(
+                    label: video ? 'Download with Reelstow' : 'Save to Sitestow',
+                    onPressed: () => _send(
+                      video ? getWithReelstow(url) : saveToSitestow(url),
+                    ),
+                  )
+                : null,
+          ),
+        );
     }
+  }
+
+  Future<void> _send(Future<String?> sending) async {
+    final problem = await sending;
+    if (problem != null && mounted) _snack(problem);
+  }
+
+  Future<String> _selection() async {
+    final sel = await _web.executeScript('window.getSelection().toString()');
+    return (sel is String ? sel : '').trim();
+  }
+
+  Future<void> _findEverywhere() async {
+    final words = await _selection();
+    if (!mounted) return;
+    await _send(findEverywhere(words.isEmpty ? _pageTitle : words));
+  }
+
+  Future<void> _addToProject() async {
+    final text = await _selection();
+    if (!mounted) return;
+    await _send(
+      addToProject(
+        title: _pageTitle,
+        from: book?.info.title ?? '',
+        text: text,
+        link: stowLink('libstow://page', {
+          'book': _bookId,
+          'path': _path,
+          'find': text.split(RegExp(r'\s+')).take(8).join(' '),
+        }),
+      ),
+    );
   }
 
   Future<void> _go(Future<String> Function() url) async {
@@ -1035,6 +1086,18 @@ class _ReaderPageState extends State<ReaderPage> {
                     onPressed: () => setState(() => _finding = true),
                     child: const Text('Find on this page'),
                   ),
+                  if (hasStowApp('Findstow'))
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.travel_explore),
+                      onPressed: _findEverywhere,
+                      child: const Text('Find the selection in Findstow'),
+                    ),
+                  if (hasStowApp('Homestow'))
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.create_new_folder_outlined),
+                      onPressed: _addToProject,
+                      child: const Text('Add to a project…'),
+                    ),
                   CheckboxMenuButton(
                     value: dark,
                     onChanged: (v) => _setDark(v ?? false),
